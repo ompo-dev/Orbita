@@ -7,6 +7,10 @@ struct Marker: Decodable {
   let lat: Double
   let lon: Double
   let photo: String?
+  let avatar: String?
+  let live: Bool?
+  let speed: Double?
+  let heading: Double?
   let glyph: String?
   let stay: String?
   let battery: Int?
@@ -16,6 +20,10 @@ struct Marker: Decodable {
 }
 
 final class MemberPin: UIControl {
+  private let beam = CAGradientLayer()
+  private var lastOffset: CGPoint?
+  private var lastMode = -1
+  private var gpsUpdate = false
   private let ring = UIView()
   private let face = UIImageView()
   private let tip = UIImageView(image: UIImage(systemName:"arrowtriangle.down.fill"))
@@ -49,6 +57,20 @@ final class MemberPin: UIControl {
     leader.lineWidth = 2
     leader.fillColor = UIColor.clear.cgColor
     leader.actions = ["path":NSNull(),"hidden":NSNull()]
+    beam.colors = [violet.withAlphaComponent(0.36).cgColor, violet.withAlphaComponent(0).cgColor]
+    beam.bounds = CGRect(x:0,y:0,width:68,height:112)
+    beam.anchorPoint = CGPoint(x:0.5,y:0)
+    beam.position = CGPoint(x:34,y:68)
+    beam.isHidden = true
+    let cone = UIBezierPath()
+    cone.move(to:CGPoint(x:34,y:0))
+    cone.addLine(to:CGPoint(x:68,y:112))
+    cone.addLine(to:CGPoint(x:0,y:112))
+    cone.close()
+    let mask = CAShapeLayer()
+    mask.path = cone.cgPath
+    beam.mask = mask
+    layer.addSublayer(beam)
     for v in [halo,tip,ring,face,charge,callout,arrow] as [UIView] {
       v.isUserInteractionEnabled = false
       addSubview(v)
@@ -56,6 +78,7 @@ final class MemberPin: UIControl {
     callout.addSubview(pin)
     callout.addSubview(message)
     callout.backgroundColor = .secondarySystemBackground
+    callout.clipsToBounds = true
     callout.layer.cornerRadius = 12
     callout.layer.cornerCurve = .continuous
     pin.tintColor = violet
@@ -93,17 +116,40 @@ final class MemberPin: UIControl {
     }
   }
   override func point(inside point:CGPoint,with event:UIEvent?) -> Bool {
-    let hit = ring.frame.insetBy(dx:-4,dy:-4)
-    return hit.contains(point) || (!callout.isHidden && callout.frame.contains(point))
+    let hit = ring.frame.insetBy(dx:-6,dy:-6)
+    return hit.contains(point) || (callout.alpha > 0.5 && callout.frame.contains(point))
   }
 
   func configure(_ item: Marker) {
+    gpsUpdate = item.live == true && (model.lat != item.lat || model.lon != item.lon)
+    let needsPhoto = model.avatar != item.avatar || model.live != item.live || face.image == nil
+    let wasActive = active
     model = item
     active = item.selected == true
     accessibilityLabel = item.person ? "Ver " + item.name : item.name
     accessibilityValue = item.stay
     let filenames = ["me":"bia","lia":"lia","leo":"leo","gui":"gui"]
-    if let id = item.photo, let name = filenames[id] {
+    if item.live == true {
+      if needsPhoto {
+        face.image = UIImage(systemName:"person.fill",withConfiguration:UIImage.SymbolConfiguration(pointSize:21,weight:.medium))
+        face.tintColor = .white
+        face.contentMode = .center
+        face.backgroundColor = violet
+        if let file = item.avatar, file.range(of:"^avatar-[A-Za-z0-9-]+[.](jpg|jpeg|png|heic)$",options:.regularExpression) != nil,
+           let dir = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first {
+          let url = dir.appendingPathComponent(file)
+          DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            guard let image = UIImage(contentsOfFile:url.path),
+                  let thumb = image.preparingThumbnail(of:CGSize(width:220,height:220)) else { return }
+            DispatchQueue.main.async { [weak self] in
+              guard let self, self.model.avatar == file else { return }
+              self.face.contentMode = .scaleAspectFill
+              self.face.image = thumb
+            }
+          }
+        }
+      }
+    } else if let id = item.photo, let name = filenames[id] {
       let key = name as NSString
       if let existing = Self.cache.object(forKey:key) { face.image = existing }
       else if let path = Bundle.main.path(forResource:name,ofType:"jpg",inDirectory:"assets/assets"),
@@ -123,22 +169,33 @@ final class MemberPin: UIControl {
     charge.image = UIImage(systemName:low ? "battery.0percent" : "battery.75percent",
                           withConfiguration:UIImage.SymbolConfiguration(pointSize:13,weight:.bold))
     charge.tintColor = low ? .systemRed : .systemGreen
-    message.text = "Está aqui há\n" + (item.stay ?? "")
+    let speed = max(0,item.speed ?? 0)
+    pin.image = UIImage(systemName:speed > 1 ? "car.fill" : item.live == true ? "location.fill" : "mappin.circle.fill")
+    message.text = speed > 1 ? "\(Int(speed.rounded())) km/h" : (item.live == true ? "Você\n" : "Está aqui há\n") + (item.stay ?? "")
+    let heading = item.heading ?? 0
+    beam.setAffineTransform(CGAffineTransform(rotationAngle:CGFloat(heading/180*Double.pi)+CGFloat.pi))
+    if active != wasActive && !UIAccessibility.isReduceMotionEnabled {
+      let pulse = CAKeyframeAnimation(keyPath:"transform.scale")
+      pulse.values = active ? [0.88,1.09,1.0] : [1.06,0.96,1.0]
+      pulse.duration = 0.36
+      ring.layer.add(pulse,forKey:"focus")
+    }
     ring.backgroundColor = active ? violet : .white
     tip.tintColor = ring.backgroundColor
     if !item.person { previousMode = -1 }
-    previousSide = -1
+    if lastMode != (item.battery ?? -1) { previousSide = -1; lastMode = item.battery ?? -1 }
   }
 
   func place(center position:CGPoint, anchor:CGPoint, edge:Bool, showStay:Bool,
              alongLeft:Bool, clustered:Bool, moving:Bool, animate:Bool) {
     let mode = edge ? 0 : !model.person ? 1 : active ? 3 : clustered ? 4 : 2
     let side = edge || !model.person ? 0 : (showStay ? (alongLeft ? -1 : 1) : 2)
+    beam.isHidden = edge || clustered || model.heading == nil || model.live != true
     let changed = previousMode != mode || side != previousSide
     let old = previousMode
     previousMode = mode
     previousSide = side
-    let diameter: CGFloat = edge ? 37 : !model.person ? 38 : active ? 70 : clustered ? 45 : 58
+    let diameter: CGFloat = edge ? 33 : !model.person ? 38 : active ? 70 : clustered ? 45 : 58
     let radius = diameter/2
     let colorInset: CGFloat = active && !edge ? 3.5 : 2.7
     let body = CGRect(x:34-radius,y:34-radius,width:diameter,height:diameter)
@@ -153,7 +210,7 @@ final class MemberPin: UIControl {
         self.halo.alpha = self.active && !edge && self.model.person ? 1 : 0
         self.charge.frame = CGRect(x:body.minX-2,y:body.maxY-16,width:24,height:18)
         let low = (self.model.battery ?? 100) <= 15
-        self.charge.alpha = !edge && (low || self.active) && self.model.person ? 1 : 0
+        self.charge.alpha = !edge && self.model.battery != nil && (low || self.active) && self.model.person ? 1 : 0
         self.arrow.alpha = edge ? 1 : 0
         self.callout.frame = CGRect(x:side < 0 ? -68 : body.maxX-12,y:body.minY-13,
                                     width:side == 2 ? 27 : 112,height:side == 2 ? 26 : 40)
@@ -162,9 +219,8 @@ final class MemberPin: UIControl {
         self.message.alpha = abs(side) == 1 ? 1 : 0
         self.callout.alpha = side != 0 && !clustered ? 1 : 0
       }
-      callout.isHidden = side == 0 || clustered
-      if animate && old != mode && !UIAccessibility.isReduceMotionEnabled {
-        UIView.animate(withDuration:0.27,delay:0,usingSpringWithDamping:0.79,initialSpringVelocity:0,
+      if animate && old >= 0 && !UIAccessibility.isReduceMotionEnabled {
+        UIView.animate(withDuration:0.34,delay:0,usingSpringWithDamping:0.84,initialSpringVelocity:0,
                        options:[.allowUserInteraction,.beginFromCurrentState],animations:update)
       } else { update() }
     }
@@ -181,10 +237,29 @@ final class MemberPin: UIControl {
       leader.path = path.cgPath
       leader.isHidden = false
     } else { leader.isHidden = true }
-    if changed && old >= 0 && !moving && animate && !UIAccessibility.isReduceMotionEnabled {
-      UIView.animate(withDuration:0.25, delay:0, options:[.allowUserInteraction,.beginFromCurrentState]) {
-        self.center = position
+    // Add only the visual displacement introduced by collision avoidance.
+    // MapKit still owns the projected center every frame, even mid-spring.
+    let offset = CGPoint(x:position.x-anchor.x,y:position.y-anchor.y)
+    if let prior = lastOffset, animate && !UIAccessibility.isReduceMotionEnabled {
+      let delta = CGPoint(x:prior.x-offset.x,y:prior.y-offset.y)
+      let jump = hypot(delta.x,delta.y)
+      let distance = hypot(position.x-center.x,position.y-center.y)
+      if (gpsUpdate && !moving && !edge && distance > 1 && distance < 180) ||
+         (!edge && old != 0 && jump > 16 && jump < 160 && distance > 10) {
+        let spring = CASpringAnimation(keyPath:"position")
+        spring.isAdditive = true
+        spring.mass = 1
+        spring.stiffness = 260
+        spring.damping = 29
+        let shown = layer.presentation()?.position ?? center
+        spring.fromValue = NSValue(cgPoint:CGPoint(x:shown.x-position.x,y:shown.y-position.y))
+        spring.toValue = NSValue(cgPoint:.zero)
+        spring.duration = spring.settlingDuration
+        layer.add(spring,forKey:"displacement")
       }
-    } else { center = position }
+    }
+    lastOffset = offset
+    gpsUpdate = false
+    center = position
   }
 }

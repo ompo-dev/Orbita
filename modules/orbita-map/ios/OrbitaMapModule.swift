@@ -5,6 +5,37 @@ import UIKit
 public final class OrbitaMapModule: Module {
   public func definition() -> ModuleDefinition {
     Name("OrbitaMap")
+    #if targetEnvironment(simulator)
+    Function("testScreen") { ProcessInfo.processInfo.environment["ORBITA_TEST_SCREEN"] ?? "" }
+    #endif
+    // Requested explicitly from a member's directions action. No location in logs.
+    AsyncFunction("drivingRoute") { (points: [Double], promise: Promise) in
+      guard points.count == 4 else { promise.resolve(nil); return }
+      let origin = CLLocationCoordinate2D(latitude:points[0],longitude:points[1])
+      let end = CLLocationCoordinate2D(latitude:points[2],longitude:points[3])
+      guard CLLocationCoordinate2DIsValid(origin), CLLocationCoordinate2DIsValid(end) else {
+        promise.resolve(nil); return
+      }
+      let req = MKDirections.Request()
+      req.source = MKMapItem(placemark:MKPlacemark(coordinate:origin))
+      req.destination = MKMapItem(placemark:MKPlacemark(coordinate:end))
+      req.transportType = .automobile
+      let service = MKDirections(request:req)
+      service.calculate { [service] response, _ in
+        _ = service
+        guard let route = response?.routes.first, route.polyline.pointCount > 1 else {
+          promise.resolve(nil); return
+        }
+        let line = route.polyline
+        let pts = line.points()
+        let path: [[Double]] = (0..<line.pointCount).map { i in
+          let c = pts[i].coordinate
+          return [c.longitude,c.latitude]
+        }
+        let value: [String:Any] = ["coordinates":path,"km":route.distance/1000,"minutes":max(1,Int(ceil(route.expectedTravelTime/60)))]
+        promise.resolve(value)
+      }
+    }.runOnQueue(.main)
     View(OrbitaMapView.self) {
       Events("onAction")
       Prop("sceneJSON") { (view: OrbitaMapView, text: String) in view.configure(text) }
@@ -164,7 +195,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
           options:[.allowUserInteraction],animations:{ view.alpha = 1; view.transform = .identity })
       }
     }
-    if reset || previous?.path != next.path || previous?.radius != next.radius || previous?.dark != next.dark {
+    if reset || previous?.path != next.path || previous?.radius != next.radius || (next.radius > 0 && (previous?.pins.first?.lat != next.pins.first?.lat || previous?.pins.first?.lon != next.pins.first?.lon)) || previous?.dark != next.dark {
       updateRoute(next)
     }
     if reset {
@@ -351,37 +382,69 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       let outside = !frame.contains(anchor)
       v.isHidden = outside && !m.person
       if v.isHidden { v.leader.isHidden = true; continue }
-      let gap: CGFloat = outside ? 23 : compact ? 26 : (m.selected == true ? 40 : 34)
-      let minX = gap+3, maxX = max(minX,w-gap-3)
-      let minY = min(h*0.65,frame.minY+gap+3)
-      let maxY = max(minY,frame.maxY-gap-4)
+      // A continuous inset and lift keep the photo attached to its projected point
+      // across the screen boundary. Avoid jumping to a discrete radial slot.
+      func ramp(_ x: CGFloat) -> CGFloat {
+        let u = max(0,min(1,x))
+        return u*u*(3-2*u)
+      }
+      let depth = min(min(anchor.x,w-anchor.x),min(anchor.y-frame.minY,frame.maxY-anchor.y))
+      let t: CGFloat = m.person ? ramp(depth/68) : 1
+      let full: CGFloat = !m.person ? 23 : compact ? 25 : (m.selected == true ? 39 : 32)
+      let gap: CGFloat = 21 + (full-21)*t
+      let minY = min(h*0.65,frame.minY+gap)
+      let maxY = max(minY,frame.maxY-gap)
       func clamp(_ p:CGPoint) -> CGPoint {
         let y = max(minY,min(p.y,maxY))
-        let right = y > frame.maxY-220 ? w-64-gap : maxX
-        let left = scene.mode == "family" && y < frame.minY+100 ? max(minX,66+gap) : minX
+        let right = w-gap-62*ramp((y-frame.maxY+252)/60)
+        let left = gap + (scene.mode == "family" ? 64*ramp((frame.minY+54-y)/44) : 0)
         return CGPoint(x:max(left,min(p.x,right)),y:y)
       }
-      let lift = !m.person || outside || compact ? 0 : gap+3
+      let lift: CGFloat = !m.person || compact ? 0 : (full+5)*t
+      // Clamp along the nearest edge until a point is well off the map, then
+      // blend in the bearing to the group's true position.
       var target = CGPoint(x:anchor.x,y:anchor.y-lift)
       if outside {
-        let middle = CGPoint(x:frame.midX,y:frame.midY)
-        let dx = anchor.x-middle.x, dy = anchor.y-middle.y
-        let t = min(frame.width*0.5/max(0.01,abs(dx)),frame.height*0.5/max(0.01,abs(dy)))
-        target = CGPoint(x:middle.x+t*dx,y:middle.y+t*dy)
+        let dx = anchor.x-frame.midX, dy = anchor.y-frame.midY
+        let k = min(frame.width*0.5/max(0.01,abs(dx)),frame.height*0.5/max(0.01,abs(dy)))
+        let base = clamp(anchor), weight = ramp(-depth/160)
+        target = CGPoint(x:base.x+(frame.midX+k*dx-base.x)*weight,
+                         y:base.y+(frame.midY+k*dy-base.y)*weight)
       }
       target = clamp(target)
-      let distance:CGFloat = outside ? 44 : compact ? 51 : 63
+      let distance:CGFloat = 44 + (compact ? 6 : 21)*t
       var best = target
-      var bestDistance:CGFloat = -1
-      for step in 0..<21 {
-        let angle = CGFloat(step)*2.4
-        let r:CGFloat = step == 0 ? 0 : step <= 9 ? distance : distance*1.72
-        let q = clamp(CGPoint(x:target.x+r*cos(angle),y:target.y+r*sin(angle)))
-        let nearest = used.reduce(CGFloat(10000)) { min($0,hypot(q.x-$1.x,q.y-$1.y)) }
-        if nearest > bestDistance { best = q; bestDistance = nearest }
-        if nearest >= distance-1 { best = q; break }
+      // Repel by the actual overlap, using the previous separation direction
+      // for near-coincident points. A selected member always owns the anchor.
+      for _ in 0..<3 {
+        for (slot,other) in used.enumerated() {
+          var dx = best.x-other.x, dy = best.y-other.y
+          var d = hypot(dx,dy)
+          if d >= distance { continue }
+          if d < 8 {
+            dx = v.center.x-other.x
+            dy = v.center.y-other.y
+            d = hypot(dx,dy)
+            if d < 2 || d > distance*1.7 {
+              let angle = CGFloat(index+slot)*2.40
+              dx = cos(angle); dy = sin(angle); d = 1
+            }
+          }
+          let candidate = clamp(CGPoint(x:other.x+dx/d*distance,y:other.y+dy/d*distance))
+          if hypot(candidate.x-other.x,candidate.y-other.y) < distance*0.82 {
+            let offsets = [CGPoint(x:0,y:distance),CGPoint(x:0,y:-distance),
+                           CGPoint(x:distance,y:0),CGPoint(x:-distance,y:0)]
+            let options = offsets.map { clamp(CGPoint(x:other.x+$0.x,y:other.y+$0.y)) }
+            func score(_ q:CGPoint) -> CGFloat {
+              let separation = used.reduce(distance) { min($0,hypot(q.x-$1.x,q.y-$1.y)) }
+              return separation - 0.08*hypot(q.x-target.x,q.y-target.y) - 0.03*hypot(q.x-v.center.x,q.y-v.center.y)
+            }
+            best = options.max { score($0)<score($1) } ?? candidate
+          } else { best = candidate }
+        }
       }
       used.append(best)
+      v.layer.zPosition = m.selected == true ? 30 : CGFloat(20-index)
       let stay = !moving && (m.selected == true || (index == 0 && !compact && scene.mode == "family")) && best.y > inset+40
       v.place(center:best,anchor:anchor,edge:outside,showStay:stay,alongLeft:best.x > w-142,
               clustered:compact && !outside,moving:moving,animate:!reduced)

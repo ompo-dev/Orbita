@@ -124,13 +124,6 @@ jobs:
             xcrun simctl io "$DEVICE" screenshot "checks/$pass.png"
             node scripts/check-screen.mjs "checks/$pass.png"
             xcrun simctl spawn "$DEVICE" launchctl list | grep -i orbita || true
-            if [ "$pass" = first ]; then
-              for path in 'perfil=lia' 'viagem=lia' 'mapa=globo'; do
-                xcrun simctl openurl "$DEVICE" "orbita:///?$path"
-                sleep 5
-                xcrun simctl io "$DEVICE" screenshot "checks/${path%=*}.png"
-              done
-            fi
             if ! xcrun simctl terminate "$DEVICE" "$ID"; then exit 1; fi
           done
       - name: Collect startup evidence
