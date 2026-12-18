@@ -1,28 +1,66 @@
-import React, { useEffect } from 'react';
-import { View, ActivityIndicator, AppState } from 'react-native';
+import { useEffect } from 'react';
+import { View, AppState, Alert } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ThemeProvider, DefaultTheme, DarkTheme, type ErrorBoundaryProps } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useFonts } from 'expo-font';
-import { Poppins_400Regular } from '@expo-google-fonts/poppins/400Regular';
-import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold';
-import { Poppins_700Bold } from '@expo-google-fonts/poppins/700Bold';
-import { Poppins_800ExtraBold } from '@expo-google-fonts/poppins/800ExtraBold';
+import { installErrorLogging, log } from '@/core/log';
+import { installDefaultFontFamily, useAppFonts } from '@/core/fonts';
 import { expire } from '@/domains/model';
 import { useApp, boot, commit, restore } from '@/store/store';
-import { Button, T, Toast, useColors, middle } from '@/components/ui';
+import { useColors } from '@/hooks/use-colors';
+import { AppUpdateScreen } from '@/components/organisms/AppUpdateScreen';
+import { Toast } from '@/components/organisms/Toast';
 import AppTabs from '@/components/AppTabs';
-import { Dialogs } from '@/components/Dialogs';
-export default function Root() {
+import { SettingsModalHost } from '@/components/settings/SettingsModalHost';
+
+installErrorLogging();
+installDefaultFontFamily();
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+function showContent() {
+  void SplashScreen.hideAsync().catch(() => {});
+}
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    log.error('root', error);
+    showContent();
+  }, [error]);
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <AppUpdateScreen phase="error" detail={error.message} onRetry={retry} />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+function confirmReset() {
+  Alert.alert('Restaurar demonstração?', 'Os dados locais do Órbita serão substituídos pelos exemplos.', [
+    { text: 'Cancelar', style: 'cancel' },
+    { text: 'Restaurar', style: 'destructive', onPress: restore },
+  ]);
+}
+
+export default function RootLayout() {
   const c = useColors(),
     ready = useApp((s) => s.ready),
     error = useApp((s) => s.error),
     modal = useApp((s) => s.stack.length > 0);
-  const [loaded, fontError] = useFonts({
-    Poppins_400Regular,
-    Poppins_600SemiBold,
-    Poppins_700Bold,
-    Poppins_800ExtraBold,
-  });
+  const fontsLoaded = useAppFonts();
+  const baseTheme = c.dark ? DarkTheme : DefaultTheme;
+  const theme = {
+    ...baseTheme,
+    colors: {
+      ...baseTheme.colors,
+      background: c.background,
+      card: c.background,
+      text: c.text,
+      border: c.border,
+      primary: c.accent,
+    },
+  };
   useEffect(() => {
     boot();
   }, []);
@@ -38,26 +76,32 @@ export default function Root() {
       sub.remove();
     };
   }, [ready]);
+
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.background }}>
-      <StatusBar style={c.dark ? 'light' : 'dark'} />
-      {error ? (
-        <View style={[middle, { flex: 1, gap: 18, padding: 26 }]}>
-          <T>{error}</T>
-          <Button title="Tentar de novo" onPress={boot} />
-          <Button secondary title="Restaurar exemplos" onPress={restore} />
-        </View>
-      ) : ready && (loaded || fontError) ? (
-        <>
-          <AppTabs />
-          <Dialogs />
-          {!modal && <Toast />}
-        </>
-      ) : (
-        <View style={[middle, { flex: 1 }]}>
-          <ActivityIndicator color={c.accent} />
-        </View>
-      )}
+      <SafeAreaProvider>
+        <ThemeProvider value={theme}>
+          <StatusBar style={c.dark ? 'light' : 'dark'} />
+          <View style={{ flex: 1, backgroundColor: c.background }} onLayout={showContent}>
+            {error ? (
+              <AppUpdateScreen
+                phase="storage-error"
+                detail={error}
+                onRetry={boot}
+                onRestore={confirmReset}
+              />
+            ) : !ready || !fontsLoaded ? (
+              <AppUpdateScreen phase="loading" />
+            ) : (
+              <>
+                <AppTabs />
+                <SettingsModalHost />
+                {!modal && <Toast />}
+              </>
+            )}
+          </View>
+        </ThemeProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }

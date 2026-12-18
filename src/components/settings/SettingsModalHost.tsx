@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, Platform, KeyboardAvoidingView, View, ScrollView, Keyboard, Linking } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useReducedMotion } from 'react-native-reanimated';
+import { View, Keyboard, Linking } from 'react-native';
+import { SheetFrame } from '../native/SheetFrame';
+import { Spacing } from '@/constants/theme';
+import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import {
   open,
@@ -55,7 +56,7 @@ import {
   middle,
   row,
   type IconName,
-} from './ui';
+} from '../ui';
 const titles: Record<ModalName, string> = {
   circles: 'Círculos',
   settings: 'Ajustes',
@@ -88,67 +89,23 @@ const titles: Record<ModalName, string> = {
   remove: 'Remover',
   crash: 'Alerta de acidente',
 };
-export function Dialogs() {
-  const c = useColors(),
-    stack = useApp((s) => s.stack),
-    page = stack.at(-1),
-    i = useSafeAreaInsets(),
-    motion = useReducedMotion();
+export function SettingsModalHost() {
+  const stack = useApp((s) => s.stack),
+    page = stack.at(-1);
   if (!page) return null;
   return (
-    <Modal
+    <SheetFrame
       visible
-      transparent={Platform.OS === 'web'}
-      animationType={motion ? 'none' : 'slide'}
-      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
-      onRequestClose={close}
-      allowSwipeDismissal={Platform.OS === 'ios'}
+      title={titles[page.name]}
+      onClose={close}
+      size="full"
+      headerLeading={stack.length > 1 ? <Float name="left" label="Anterior" onPress={back} /> : undefined}
+      overlay={<Toast />}
     >
-      <View style={{ flex: 1, backgroundColor: '#0b112665', paddingTop: Platform.OS === 'web' ? 40 : 0 }}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={{
-            flex: 1,
-            backgroundColor: c.background,
-            borderTopLeftRadius: 24,
-            borderTopRightRadius: 24,
-            overflow: 'hidden',
-          }}
-        >
-          <View
-            style={[
-              row,
-              { justifyContent: 'space-between', paddingHorizontal: 15, paddingVertical: 14, gap: 8 },
-            ]}
-          >
-            {stack.length > 1 ? (
-              <Float name="left" size={42} label="Anterior" onPress={back} />
-            ) : (
-              <View style={{ width: 42 }} />
-            )}
-            <T variant="value" numberOfLines={1} style={{ fontSize: 18, flexShrink: 1 }}>
-              {titles[page.name]}
-            </T>
-            <Float name="x" size={42} label="Fechar" onPress={close} />
-          </View>
-          <ScrollView
-            key={stack.length + page.name}
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="interactive"
-            contentContainerStyle={{
-              paddingHorizontal: 18,
-              paddingTop: 10,
-              paddingBottom: i.bottom + 50,
-              gap: 14,
-            }}
-          >
-            <Body page={page} />
-          </ScrollView>
-          <Toast />
-        </KeyboardAvoidingView>
+      <View key={stack.length + page.name} style={{ gap: Spacing.four }}>
+        <Body page={page} />
       </View>
-    </Modal>
+    </SheetFrame>
   );
 }
 function Chat({ p }: { p: Person }) {
@@ -317,11 +274,15 @@ function Body({ page }: { page: Page }) {
         <>
           <View style={[middle, { gap: 12 }]}>
             <Image
-              source={require('../../assets/icon.png')}
+              source={
+                c.dark
+                  ? require('../../../assets/images/orbita/dark-icon.png')
+                  : require('../../../assets/images/orbita/light-icon.png')
+              }
               style={{ height: 95, width: 95, borderRadius: 24 }}
             />
             <T variant="title">Órbita</T>
-            <T variant="caption">1.0 · MODO DEMONSTRAÇÃO</T>
+            <T variant="caption">{Constants.expoConfig?.version} · MODO DEMONSTRAÇÃO</T>
           </View>
           <Card style={{ gap: 13, padding: 18 }}>
             <T variant="value">Tudo fica neste iPhone</T>
@@ -385,7 +346,9 @@ function Body({ page }: { page: Page }) {
               >
                 <Image
                   source={
-                    i ? require('../../assets/casa-night.webp') : require('../../assets/casa-day.webp')
+                    i
+                      ? require('../../../assets/casa-night.webp')
+                      : require('../../../assets/casa-day.webp')
                   }
                   style={{ height: 122, width: '100%' }}
                 />

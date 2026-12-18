@@ -1,4 +1,6 @@
 import {
+  type LucideProps,
+  RefreshCw,
   Settings,
   Mail,
   MessageCircle,
@@ -61,7 +63,8 @@ import {
   PhoneOff,
 } from 'lucide-react-native';
 import { useColors } from '@/hooks/use-colors';
-const symbols = {
+const icons = {
+  refresh: RefreshCw,
   gear: Settings,
   inbox: Mail,
   chat: MessageCircle,
@@ -122,11 +125,17 @@ const symbols = {
   addPerson: UserPlus,
   support: LifeBuoy,
   end: PhoneOff,
-};
-export type IconName = keyof typeof symbols;
-export type IconProps = { name: IconName; size?: number; color?: string };
-export function Icon({ name, size = 21, color }: IconProps) {
-  const c = useColors();
-  const Symbol = symbols[name];
-  return <Symbol size={size} color={color ?? c.text} strokeWidth={2.25} />;
+} as const;
+
+export type AppIconName = keyof typeof icons;
+
+interface AppIconProps extends Omit<LucideProps, 'color'> {
+  name: AppIconName;
+  color?: string;
+}
+
+export function AppIcon({ name, color, size = 18, strokeWidth = 2.1, ...rest }: AppIconProps) {
+  const colors = useColors();
+  const Icon = icons[name];
+  return <Icon color={color ?? colors.text} size={size} strokeWidth={strokeWidth} {...rest} />;
 }

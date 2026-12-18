@@ -1,7 +1,15 @@
-import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { SymbolView, type SFSymbol, type SymbolWeight } from 'expo-symbols';
+import type { StyleProp, ViewStyle } from 'react-native';
+
 import { useColors } from '@/hooks/use-colors';
-import type { IconName, IconProps } from './Icon';
-const sf: Record<IconName, SFSymbol> = {
+
+import type { AppIconName } from './AppIcon';
+
+// Each lucide name mapped to its closest SF Symbol. iOS renders these native
+// symbols; Android/web keep the lucide set in `AppIcon.tsx`. Typed as a full
+// `Record`, so adding a lucide icon without an SF equivalent fails the build.
+const SF: Record<AppIconName, SFSymbol> = {
+  refresh: 'arrow.clockwise',
   gear: 'gearshape',
   inbox: 'envelope',
   chat: 'bubble.left',
@@ -63,16 +71,30 @@ const sf: Record<IconName, SFSymbol> = {
   support: 'lifepreserver',
   end: 'phone.down.fill',
 };
-export function Icon({ name, size = 21, color }: IconProps) {
-  const c = useColors();
+interface AppIconProps {
+  name: AppIconName;
+  color?: string;
+  size?: number;
+  /** Any truthy, non-'transparent' value renders the symbol's `.fill` variant. */
+  fill?: string;
+  weight?: SymbolWeight;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function AppIcon({ name, color, size = 18, fill, weight = 'medium', style }: AppIconProps) {
+  const colors = useColors();
+  const base = SF[name];
+  const filled = !!fill && fill !== 'transparent';
+  const symbol = (filled && !base.endsWith('.fill') ? `${base}.fill` : base) as SFSymbol;
+
   return (
     <SymbolView
-      name={sf[name]}
+      name={symbol}
       size={size}
-      weight="semibold"
-      tintColor={color ?? c.text}
+      tintColor={color ?? colors.text}
       type="monochrome"
-      style={{ width: size, height: size }}
+      weight={weight}
+      style={[{ width: size, height: size }, style]}
     />
   );
 }

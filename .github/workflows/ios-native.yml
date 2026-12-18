@@ -82,6 +82,18 @@ jobs:
           path: orbita-native.tgz
           compression-level: 0
           retention-days: 14
+      - name: Save simulator runtime for regression testing
+        if: matrix.sdk == 'iphonesimulator'
+        run: |
+          tar -czf ios-simulator.tgz -C "$(dirname "$APP")" "$(basename "$APP")"
+          shasum -a 256 "$APP/main.jsbundle" > checks/bundle.sha256
+      - uses: actions/upload-artifact@v4
+        if: matrix.sdk == 'iphonesimulator'
+        with:
+          name: simulator-runtime
+          path: ios-simulator.tgz
+          compression-level: 0
+          retention-days: 3
       - name: Exercise cold launch and restart
         if: matrix.sdk == 'iphonesimulator'
         run: |
@@ -90,9 +102,13 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" "$APP"
           for pass in first second; do
+            if [ "$pass" = second ]; then xcrun simctl ui "$DEVICE" appearance dark; fi
             xcrun simctl launch --terminate-running-process --stdout="$RUNNER_TEMP/$pass.out" --stderr="$RUNNER_TEMP/$pass.err" "$DEVICE" "$ID"
-            sleep 11
+            sleep 3
+            xcrun simctl io "$DEVICE" screenshot "checks/$pass-3s.png"
+            sleep 8
             xcrun simctl io "$DEVICE" screenshot "checks/$pass.png"
+            node scripts/check-screen.mjs "checks/$pass.png"
             xcrun simctl spawn "$DEVICE" launchctl list | grep -i orbita || true
             if ! xcrun simctl terminate "$DEVICE" "$ID"; then exit 1; fi
           done

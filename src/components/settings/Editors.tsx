@@ -14,7 +14,7 @@ import {
   type Person,
 } from '@/domains/model';
 import { places, type PlaceKey } from '@/domains/geo';
-import { T, Row, Card, Avatar, Button, Input, Pick, Label, Mark, useColors, row } from './ui';
+import { T, Row, Card, Avatar, Button, Input, Pick, Label, Mark, useColors, row } from '../ui';
 export function ObjectEditor({ page }: { page: Page }) {
   const data = useApp((s) => s.data),
     circle = own(data),
