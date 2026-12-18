@@ -63,7 +63,7 @@ final class MemberPin: UIControl {
     message.numberOfLines = 2
     message.font = .systemFont(ofSize:12,weight:.semibold)
     message.textColor = .label
-    message.adjustsFontSizeToFit = true
+    message.adjustsFontSizeToFitWidth = true
     message.minimumScaleFactor = 0.78
     face.clipsToBounds = true
     face.layer.cornerCurve = .continuous
@@ -126,8 +126,8 @@ final class MemberPin: UIControl {
     message.text = "Está aqui há\n" + (item.stay ?? "")
     ring.backgroundColor = active ? violet : .white
     tip.tintColor = ring.backgroundColor
-    previousMode = -1
-    previousSide = 0
+    if !item.person { previousMode = -1 }
+    previousSide = -1
   }
 
   func place(center position:CGPoint, anchor:CGPoint, edge:Bool, showStay:Bool,

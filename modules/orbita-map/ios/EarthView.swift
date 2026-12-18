@@ -131,7 +131,9 @@ final class EarthView: UIView {
     scene.rootNode.addChildNode(ambient)
     surface.scene = scene
     surface.pointOfView = eye
-    addGestureRecognizer(UIPanGestureRecognizer(target:self,action:#selector(drag(_:))))
+    let pan = UIPanGestureRecognizer(target:self,action:#selector(drag(_:)))
+    pan.maximumNumberOfTouches = 1
+    addGestureRecognizer(pan)
     addGestureRecognizer(UIPinchGestureRecognizer(target:self,action:#selector(pinch(_:))))
     let doubleTap = UITapGestureRecognizer(target:self, action:#selector(dive))
     doubleTap.numberOfTapsRequired = 2

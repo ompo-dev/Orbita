@@ -211,7 +211,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     var box = MKMapRect.null
     if scene.mode == "route", let road { box = road.boundingMapRect }
     else {
-      for m in scene.pins {
+      for m in scene.pins.prefix(scene.mode == "profile" ? 1 : scene.pins.count) {
         let p = MKMapPoint(m.coordinate)
         box = box.union(MKMapRect(x:p.x,y:p.y,width:1,height:1))
       }
@@ -220,7 +220,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       let p = MKMapPoint(CLLocationCoordinate2D(latitude:-30.005,longitude:-51.112))
       box = MKMapRect(x:p.x,y:p.y,width:1,height:1)
     }
-    let meters = scene.mode == "profile" ? 560.0 : scene.mode == "spot" ? max(640,scene.radius*2.4) : 3200
+    let meters = scene.mode == "profile" ? max(560.0,scene.radius*2.5) : scene.mode == "spot" ? max(640,scene.radius*2.4) : 3200
     let pad = meters * MKMapPointsPerMeterAtLatitude(MKMapPoint(x:box.midX,y:box.midY).coordinate.latitude)
     box = box.insetBy(dx:-max(0,(pad-box.size.width)*0.5),dy:-max(0,(pad-box.size.height)*0.5))
     let available = bounds.height
@@ -327,7 +327,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
         if nearest >= distance-1 { best = q; break }
       }
       used.append(best)
-      let stay = !moving && (m.selected == true || (index == 0 && !compact && scene.mode == "family"))
+      let stay = !moving && (m.selected == true || (index == 0 && !compact && scene.mode == "family")) && best.y > inset+40
       v.place(center:best,anchor:anchor,edge:outside,showStay:stay,alongLeft:best.x > w-142,
               clustered:compact && !outside,moving:moving,animate:!reduced)
     }
