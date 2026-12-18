@@ -68,8 +68,35 @@ try {
   await page.goto(url, { waitUntil: 'networkidle' });
   await snap('home');
   console.log(await state());
+  const measureLine = () =>
+    page
+      .locator('polyline[stroke="#F33584"]')
+      .first()
+      .evaluate((line) => {
+        const scale = line.getScreenCTM().a;
+        return { scale, width: scale * parseFloat(getComputedStyle(line).strokeWidth) };
+      });
+  const levels = [await measureLine()];
+  for (let i = 0; i < 2; i++) {
+    await page.touchscreen.tap(161, 233);
+    await page.touchscreen.tap(161, 233);
+    await wait(720);
+    levels.push(await measureLine());
+  }
+  assert(levels[2].scale > 2 * levels[0].scale);
+  assert(levels.every((z) => Math.abs(z.width - 4.5) < 0.05));
+  console.log('Route scale and thickness', levels);
+  await page.reload({ waitUntil: 'networkidle' });
   await button('Ver Lia');
   await snap('lia');
+  await button('Reagir: Te amo!');
+  await wait(160);
+  await page.screenshot({ path: '.cache/reaction.png' });
+  const reaction = (await read()).inbox[0];
+  assert.equal(reaction.body, '❤️ Te amo!');
+  assert.equal(reaction.to, 'lia');
+  assert.equal(reaction.group, 'home');
+  await wait(1650);
   await tap('Texto');
   await page.getByPlaceholder('Escrever mensagem').fill('Chego em 10 minutos');
   await button('Enviar mensagem');
@@ -80,6 +107,7 @@ try {
   await button('Reproduzir percurso');
   await wait(1200);
   await snap('route');
+  assert(Math.abs((await measureLine()).width - 4.5) < 0.05);
   await button('Voltar ao mapa');
   await button('Camadas');
   await tap('Noite');

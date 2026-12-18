@@ -5,6 +5,8 @@ on:
     paths:
       - 'modules/orbita-map/**'
       - '.github/workflows/ios-map-check.yml'
+      - 'tests/MapHarness.swift'
+      - 'tests/scenes.mjs'
 permissions:
   contents: read
 jobs:
@@ -13,6 +15,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
       - name: Check iOS 16.4 API usage before the Expo build
         run: |
           set -eu
@@ -28,8 +33,57 @@ jobs:
             required init(appContext: AppContext?) { super.init(frame:.zero) }
             @available(*,unavailable) required init?(coder:NSCoder) { fatalError() }
           }
-          struct EventDispatcher { func callAsFunction(_ value:[String:String]) {} }
+          final class EventDispatcher {
+            var selected: String?
+            func callAsFunction(_ value:[String:String]) {
+              print("EVENT", value)
+              if value["kind"] == "select" { selected = value["id"] }
+            }
+          }
           SWIFT
           sed -n '/^private struct AtlasScene/,$p' OrbitaMapModule.swift >> "$RUNNER_TEMP/Atlas.swift"
           xcrun swiftc -typecheck -swift-version 5 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
             -target arm64-apple-ios16.4 "$RUNNER_TEMP/Atlas.swift" EarthView.swift MemberPin.swift
+      - name: Exercise the native view on an iPhone simulator
+        run: |
+          set -euo pipefail
+          mkdir checks
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin)["devices"]; print(next(v["udid"] for k in sorted(d,reverse=True) if "iOS" in k for v in d[k] if v["isAvailable"] and v["name"].startswith("iPhone")))')"
+          xcrun simctl boot "$DEVICE" || true
+          APP="$RUNNER_TEMP/MapHarness.app"
+          mkdir -p "$APP/assets/assets"
+          cp assets/*.jpg "$APP/assets/assets/"
+          node tests/scenes.mjs "$APP"
+          python3 - "$APP" <<'PY'
+          import sys, plistlib
+          plistlib.dump(dict(CFBundleExecutable='MapHarness',CFBundleIdentifier='app.ompodev.maptest',
+            CFBundleVersion='1',CFBundleShortVersionString='1.0',CFBundleName='MapHarness',
+            CFBundlePackageType='APPL',CFBundleSupportedPlatforms=['iPhoneSimulator'],
+            UIDeviceFamily=[1],UILaunchScreen={},MinimumOSVersion='16.4'),
+            open(sys.argv[1]+'/Info.plist','wb'))
+          PY
+          echo >> "$RUNNER_TEMP/Atlas.swift"
+          cat tests/MapHarness.swift >> "$RUNNER_TEMP/Atlas.swift"
+          xcrun swiftc -parse-as-library -swift-version 5 -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+            -target arm64-apple-ios16.4-simulator "$RUNNER_TEMP/Atlas.swift" modules/orbita-map/ios/{EarthView,MemberPin}.swift -o "$APP/MapHarness"
+          codesign --force --sign - "$APP"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$APP"
+          ID=app.ompodev.maptest
+          DIR="$(xcrun simctl get_app_container "$DEVICE" "$ID" data)/Documents"
+          xcrun simctl launch --stdout="$PWD/checks/out.log" --stderr="$PWD/checks/err.log" "$DEVICE" "$ID"
+          for i in {1..42}; do
+            if [ -f "$DIR/finished" ]; then break; fi
+            sleep 1
+          done
+          xcrun simctl io "$DEVICE" screenshot checks/final.png
+          cp "$DIR"/*.png checks/ || true
+          cat checks/out.log || true
+          tail -30 checks/err.log || true
+          grep -q PASS "$DIR/finished"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-check
+          path: checks/
+          retention-days: 5
