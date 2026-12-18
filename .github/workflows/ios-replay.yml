@@ -1,0 +1,98 @@
+name: iOS replay
+on:
+  workflow_dispatch:
+    inputs:
+      native_run:
+        description: Run that produced the simulator runtime
+        required: true
+      digest:
+        description: SHA-256 of the local Hermes bundle
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  replay:
+    runs-on: macos-26
+    timeout-minutes: 12
+    env:
+      DIGEST: ${{ inputs.digest }}
+      APP_ID: app.ompodev.orbita
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: simulator-runtime
+          run-id: ${{ inputs.native_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/heads/verify/hermes-${{ inputs.digest }}
+          path: local
+          persist-credentials: false
+          sparse-checkout: |
+            .verify
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare local bundle and iPhone
+        run: |
+          set -euo pipefail
+          mkdir -p checks
+          if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer; fi
+          tar xzf ios-simulator.tgz
+          APP=Orbita.app
+          test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = "$APP_ID"
+          test -s "$APP/Assets.car"
+          test -s "$APP/Orbita"
+          test "$(shasum -a 256 local/.verify/main.jsbundle | cut -d ' ' -f1)" = "$DIGEST"
+          cp local/.verify/main.jsbundle "$APP/main.jsbundle"
+          mkdir -p "$APP/EXUpdates.bundle"
+          cp local/.verify/app.manifest "$APP/EXUpdates.bundle/app.manifest"
+          (cd "$APP" && shasum -a 256 -c ../local/.verify/assets.sha256) > checks/hashes.log
+          shasum -a 256 "$APP/main.jsbundle" "$APP/EXUpdates.bundle/app.manifest" >> checks/hashes.log
+          DEVICE="$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin)["devices"]; print(next(v["udid"] for k in sorted(d,reverse=True) if "iOS" in k for v in d[k] if v["isAvailable"] and v["name"].startswith("iPhone")))')"
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || true
+          npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
+      - name: Confirm first frame, restart, local storage and color schemes
+        run: |
+          set -euo pipefail
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" Orbita.app
+          for pass in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$pass"
+            xcrun simctl launch --terminate-running-process --stdout="$RUNNER_TEMP/$pass.out" --stderr="$RUNNER_TEMP/$pass.err" "$DEVICE" "$APP_ID"
+            sleep 3
+            xcrun simctl io "$DEVICE" screenshot "checks/$pass-3s.png"
+            sleep 8
+            xcrun simctl io "$DEVICE" screenshot "checks/$pass.png"
+            node scripts/check-screen.mjs "checks/$pass.png"
+            xcrun simctl terminate "$DEVICE" "$APP_ID"
+            DATA="$(xcrun simctl get_app_container "$DEVICE" "$APP_ID" data)"
+            python3 - "$DATA" <<'PY'
+          from pathlib import Path
+          import sys
+          dbs=list((Path(sys.argv[1])/'Documents').rglob('*'))+list((Path(sys.argv[1])/'Library').rglob('*sqlite*'))
+          if not any(p.is_file() and b'orbita.v1' in p.read_bytes() for p in dbs):
+              sys.exit('No persisted family snapshot')
+          print('Found persisted orbita.v1')
+          PY
+          done
+      - name: Collect screenshots and logs
+        if: always()
+        run: |
+          if [ -n "${DEVICE:-}" ]; then
+            xcrun simctl io "$DEVICE" screenshot checks/last.png || true
+            xcrun simctl spawn "$DEVICE" log show --last 4m --style compact --predicate 'process == "Orbita"' > checks/system.log || true
+            cp "$RUNNER_TEMP"/*.err "$RUNNER_TEMP"/*.out checks/ 2>/dev/null || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay
+          path: checks/
+          retention-days: 7

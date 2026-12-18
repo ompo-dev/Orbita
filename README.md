@@ -37,22 +37,28 @@ node scripts/smoke.mjs
 
 ## IPA local no Windows
 
-O empacotador precisa de Python 3, Node.js, Git e uma cópia do TNDev em `../TNDev` com o commit `762ffb8` e a base sem assinatura `.expo/repack/base-762ffb8.ipa`. São aceitos os argumentos `--tndev` e `--base` para outras pastas. O script exige o SHA-256 original da base e compara as versões nativas, incluindo Hermes, antes de gerar os recursos.
+O IPA de teste usa o executável do próprio Órbita. O workflow **Orbita iOS native** gera o destino iPhoneOS em Xcode, compila `assets/orbita.icon` com o catálogo de recursos e publica `apple-native` sem o código JavaScript. Um segundo destino para o simulador testa a abertura e a reabertura. O empacotamento do IPA acontece no Windows.
 
-```sh
-python scripts/build-local.py
+Use o GitHub CLI, Python 3.11 ou posterior e as dependências do projeto. Escolha uma execução do workflow que tenha concluído os dois destinos com sucesso, com o mesmo arquivo de versões e a mesma configuração nativa. Exemplo para 1.0.1 (2) em PowerShell.
+
+```powershell
+gh run download 50218518653 -n apple-native -D .cache/apple
+python scripts/build-local.py --revision 160055d1a447f14183226544bb02e4e436eb057f
 ```
 
-A saída fica em `.output/Orbita-1.0.0-mock-unsigned.ipa`. O arquivo JSON ao lado contém os hashes e os resultados da verificação. O empacotador gera o bytecode Hermes, o manifesto e os recursos no PC. Usa o executável e os frameworks previamente compilados do TNDev 0.4.2 (20), com identidade de aplicativo própria e OTA desativado. A base inclui módulos nativos que a demonstração não usa. O IPA requer assinatura antes da instalação.
+Para repetir o build com o mesmo arquivo nativo, use `npm run ipa:local`. Para conferir somente o destino, use `python scripts/build-local.py --check-base`. Rode o workflow novamente após mudar os arquivos nativos ou se o artefato tiver expirado. Para atualizar a arte, edite `assets/orbita.icon/Assets/symbol.svg`, rode `npm run brand` e inclua as variantes geradas antes da compilação nativa.
 
-Para compilar todos os módulos de novo com Xcode no macOS, use `npx expo run:ios --configuration Release`. Ao adicionar bibliotecas nativas ou mudar de SDK será preciso compilar uma nova base.
+O empacotador confere a identidade, a plataforma do executável arm64, o ícone, o catálogo, a tela de abertura e os hashes de entrada. Executa o TypeScript, os testes, o Metro e o Hermes locais. Verifica o manifesto, as permissões de execução e o conteúdo de cada arquivo após fechar o ZIP.
+
+A saída fica em `.output/Orbita-1.0.1-mock-unsigned.ipa`. O JSON ao lado contém a versão nativa, o hash do IPA e o hash de `main.jsbundle`. O mock é local e as atualizações remotas ficam desligadas. O IPA é entregue sem assinatura para instalar via Sideloadly.
 
 ## Estrutura
 
 | Pasta | Responsabilidade |
 | --- | --- |
-| `src/app` | Rotas do Expo Router e quatro abas |
-| `src/components` | Vidro, ícones, painéis, formulários e mapa |
+| `src/app` | Rotas do Expo Router, hidratação e abertura |
+| `src/components` | Átomos, moléculas, organismos, templates, telas, mapa e modais nativos |
+| `src/core` e `src/constants` | Fontes, logs locais, cores, espaçamento e dimensões |
 | `src/domains` | Regras de círculo, histórico, mensagens, privacidade e projeção geográfica |
 | `src/data` | SQLite no iOS, armazenamento do navegador na web e rotas locais |
 | `src/store` | Estado do Zustand e persistência antes de publicar alterações |
