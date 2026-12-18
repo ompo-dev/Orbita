@@ -100,9 +100,11 @@ extension OrbitaMapView {
   }
   func verifyRoad() {
     precondition(scene?.mode=="route" && path.count>150 && !tracker.isHidden)
-    let renderer = map.renderer(for:road!) as! MKPolylineRenderer
-    precondition(renderer.lineWidth==4.5 && renderer.lineDashPattern?.count==2)
-    print("ROUTE",map.visibleMapRect.size.width,renderer.lineWidth,path.count)
+    precondition(ink.lineWidth==4.5 && ink.lineDashPattern?.count==2)
+    precondition(ink.path != nil && !ink.path!.isEmpty)
+    let hit = ink.path!.copy(strokingWithWidth:14,lineCap:.round,lineJoin:.round,miterLimit:2)
+    if bounds.contains(tracker.center) { precondition(hit.contains(tracker.center)) }
+    print("ROUTE",map.visibleMapRect.size.width,ink.lineWidth,path.count)
   }
   func simulateZoomOut() {
     let center = map.centerCoordinate

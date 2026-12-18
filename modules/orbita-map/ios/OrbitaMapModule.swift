@@ -37,6 +37,12 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
   private var scene: AtlasScene?
   private var markers = [String:MemberPin]()
   private var road: MKPolyline?
+  // MapKit tiles scale during pinch. Project the road into screen points instead,
+  // so both dash spacing and thickness stay constant across the whole gesture.
+  private let ink = CAShapeLayer()
+  private let roadView = UIView()
+  private var renderedRect: MKMapRect?
+  private var renderedSize = CGSize.zero
   private var path = [CLLocationCoordinate2D]()
   private var lengths = [Double]()
   private var progress = 0.0
@@ -63,6 +69,15 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     map.showsUserLocation = false
     map.delegate = self
     addSubview(map)
+    roadView.isUserInteractionEnabled = false
+    roadView.clipsToBounds = true
+    ink.fillColor = nil
+    ink.lineWidth = 4.5
+    ink.lineCap = .round
+    ink.lineJoin = .round
+    ink.actions = ["path":NSNull(), "hidden":NSNull(), "strokeColor":NSNull(), "lineDashPattern":NSNull()]
+    roadView.layer.addSublayer(ink)
+    addSubview(roadView)
     tracker.backgroundColor = .white
     tracker.tintColor = .systemIndigo
     tracker.layer.cornerRadius = 17
@@ -78,6 +93,8 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     super.layoutSubviews()
     guard bounds.width > 0 && bounds.height > 0 else { return }
     map.frame = bounds
+    roadView.frame = CGRect(x:0,y:0,width:bounds.width,height:max(0,bounds.height-28))
+    ink.frame = roadView.bounds
     world?.frame = bounds
     if needsFit { fit() }
     positionPins()
@@ -161,6 +178,8 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
   private func updateRoute(_ next:AtlasScene) {
     map.removeOverlays(map.overlays)
     road = nil
+    ink.path = nil
+    renderedRect = nil
     path = next.path.compactMap { point -> CLLocationCoordinate2D? in
       guard point.count == 2 else { return nil }
       let coord = CLLocationCoordinate2D(latitude:point[1],longitude:point[0])
@@ -174,7 +193,9 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       }
       let line = MKPolyline(coordinates:path,count:path.count)
       road = line
-      map.addOverlay(line,level:.aboveRoads)
+      ink.strokeColor = (next.dark ?
+        UIColor(red:1,green:0.4,blue:0.69,alpha:1) : UIColor(red:0.91,green:0.16,blue:0.49,alpha:0.96)).cgColor
+      ink.lineDashPattern = next.mode == "route" ? [8,10] : nil
     }
     if next.radius > 0, let pin = next.pins.first {
       map.addOverlay(MKCircle(center:pin.coordinate,radius:next.radius),level:.aboveRoads)
@@ -183,16 +204,6 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
   }
 
   func mapView(_ mapView:MKMapView,rendererFor overlay:MKOverlay) -> MKOverlayRenderer {
-    if let line = overlay as? MKPolyline {
-      let renderer = MKPolylineRenderer(polyline:line)
-      renderer.lineCap = .round
-      renderer.lineJoin = .round
-      renderer.lineWidth = 4.5
-      renderer.strokeColor = scene?.dark == true ?
-        UIColor(red:1,green:0.4,blue:0.69,alpha:1) : UIColor(red:0.91,green:0.16,blue:0.49,alpha:0.96)
-      if scene?.mode == "route" { renderer.lineDashPattern = [9,6] }
-      return renderer
-    }
     if let circle = overlay as? MKCircle {
       let renderer = MKCircleRenderer(circle:circle)
       renderer.fillColor = UIColor.systemIndigo.withAlphaComponent(0.17)
@@ -201,6 +212,42 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       return renderer
     }
     return MKOverlayRenderer(overlay:overlay)
+  }
+
+  private func redrawRoad() {
+    guard let road, world == nil else { return }
+    let rect = map.visibleMapRect
+    guard rect.size.width > 0,rect.size.height > 0,!rect.isNull else { return }
+    if let previous = renderedRect, previous.origin.x == rect.origin.x && previous.origin.y == rect.origin.y &&
+      previous.size.width == rect.size.width && previous.size.height == rect.size.height && renderedSize == bounds.size { return }
+    renderedRect = rect
+    renderedSize = bounds.size
+    // Orientation and pitch are fixed. A Mercator-to-screen transform is affine,
+    // so the route only needs two scale calculations even with hundreds of points.
+    let sx = Double(bounds.width)/rect.size.width
+    let sy = Double(bounds.height)/rect.size.height
+    let wrap = MKMapRect.world.size.width
+    let offset = ((rect.midX-road.boundingMapRect.midX)/wrap).rounded()*wrap
+    let points = road.points()
+    let line = CGMutablePath()
+    var connects = false
+    var last = CGPoint.zero
+    let frame = bounds.insetBy(dx:-8,dy:-8)
+    for i in 0..<road.pointCount {
+      let pt = CGPoint(x:(points[i].x+offset-rect.minX)*sx, y:(points[i].y-rect.minY)*sy)
+      if i > 0 {
+        if max(last.x,pt.x) < frame.minX || min(last.x,pt.x) > frame.maxX ||
+            max(last.y,pt.y) < frame.minY || min(last.y,pt.y) > frame.maxY {
+          connects = false
+        } else {
+          if !connects { line.move(to:last) }
+          line.addLine(to:pt)
+          connects = true
+        }
+      }
+      last = pt
+    }
+    ink.path = line
   }
 
   private func fit() {
@@ -220,7 +267,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       let p = MKMapPoint(CLLocationCoordinate2D(latitude:-30.005,longitude:-51.112))
       box = MKMapRect(x:p.x,y:p.y,width:1,height:1)
     }
-    let meters = scene.mode == "profile" ? max(560.0,scene.radius*2.5) : scene.mode == "spot" ? max(640,scene.radius*2.4) : 3200
+    let meters = scene.mode == "profile" ? max(560.0,scene.radius*2.5) : scene.mode == "spot" ? max(640,scene.radius*2.4) : scene.mode == "route" ? 210 : 3200
     let pad = meters * MKMapPointsPerMeterAtLatitude(MKMapPoint(x:box.midX,y:box.midY).coordinate.latitude)
     box = box.insetBy(dx:-max(0,(pad-box.size.width)*0.5),dy:-max(0,(pad-box.size.height)*0.5))
     let available = bounds.height
@@ -284,6 +331,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     guard let scene, !locked, started, bounds.width > 0, bounds.height > 0 else { return }
     locked = true
     defer { locked = false }
+    redrawRoad()
     setProgress(progress)
     let w = bounds.width, h = bounds.height
     let frame = CGRect(x:0,y:min(inset,h*0.38),width:w,height:max(90,h-min(inset,h*0.38)-min(lower,h*0.28)))
@@ -304,7 +352,8 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       func clamp(_ p:CGPoint) -> CGPoint {
         let y = max(minY,min(p.y,maxY))
         let right = y > frame.maxY-220 ? w-64-gap : maxX
-        return CGPoint(x:max(minX,min(p.x,right)),y:y)
+        let left = scene.mode == "family" && y < frame.minY+100 ? max(minX,66+gap) : minX
+        return CGPoint(x:max(left,min(p.x,right)),y:y)
       }
       let lift = !m.person || outside || compact ? 0 : gap+3
       var target = CGPoint(x:anchor.x,y:anchor.y-lift)
@@ -365,7 +414,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     globe.gesture = { [weak self] in self?.motion($0) }
     globe.returnToMap = { [weak self] center in self?.hideEarth(at:center) }
     world = globe
-    insertSubview(globe,aboveSubview:map)
+    insertSubview(globe,aboveSubview:roadView)
     globe.layoutIfNeeded()
     globe.alpha = 0
     globe.transform = reduced ? .identity : CGAffineTransform(scaleX:1.42,y:1.42)

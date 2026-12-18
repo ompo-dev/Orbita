@@ -64,6 +64,19 @@ class TestRelease(unittest.TestCase):
         self.assertTrue(json.loads(self.zip.read(PREFIX + 'EXConstants.bundle/app.config'))['extra']['mock'])
         self.assertFalse(plistlib.loads(self.zip.read(PREFIX + 'Expo.plist'))['EXUpdatesEnabled'])
 
+    def test_map_and_reactions_are_packaged(self):
+        main = self.zip.read(PREFIX+'Orbita')
+        bundle = self.zip.read(PREFIX+'main.jsbundle')
+        for marker in (b'OrbitaMapModule', b'MapKit.framework/MapKit', b'SceneKit.framework/SceneKit'):
+            self.assertTrue(marker in main, marker.decode()+' not linked')
+        for marker in (b'OrbitaMap', b'Reagir: ', b'Te amo!', b'orbita.v1'):
+            self.assertTrue(marker in bundle, marker.decode()+' missing from Hermes')
+        grid = json.loads((ROOT/'src/data/earth.json').read_bytes())['grid'].encode()
+        self.assertTrue(len(grid) == 16200 and grid in bundle)
+        for photo in ('bia', 'gui', 'leo', 'lia'):
+            packaged = self.zip.read(PREFIX+'assets/assets/'+photo+'.jpg')
+            self.assertTrue(packaged == (ROOT/'assets'/(photo+'.jpg')).read_bytes(), photo)
+
     def test_framework_references(self):
         main = PREFIX + 'Orbita'
         self.assertTrue(self.zip.getinfo(main).external_attr >> 16 & 0o111)

@@ -39,3 +39,10 @@ As somas abaixo identificam as fontes antes da adaptação e da formatação.
 - O fluxo de painéis usa SettingsModalHost, SheetFrame, OpenfySheetFrameBase e ScreenEdgeFade. O botão de voltar preserva a pilha de navegação.
 - O empacotador mantém os arquivos que o Xcode gerou, incluindo Info.plist, Assets.car e o storyboard. Somente o código Hermes, o manifesto e os arquivos de mídia do Metro são adicionados no Windows.
 - A inspeção visual web cobre 320 × 568, 393 × 852 e 430 × 932. Para a validação no iPhone ainda é preciso verificar a abertura após assinatura, o comportamento do teclado, a persistência em SQLite, os gestos, a barra nativa e o material Liquid Glass.
+
+## Mapa do iPhone na versão 1.1.0
+
+- `modules/orbita-map` usa o padrão de módulo Expo local do TNDev, registrado por `expo-module.config.json` e compilado pelo CocoaPods. A implementação é específica do Órbita.
+- `src/domains/mapScene.ts` prepara os participantes do círculo atual, locais, trajetos e regras de privacidade. `Atlas.ios.tsx` traduz os eventos para as ações da store. A câmera, os marcadores e as setas da borda são atualizados junto com o MapKit sem passar pelo React a cada quadro.
+- `MemberPin.swift` exibe os retratos do pacote Metro. `EarthView.swift` projeta as coordenadas sobre o globo. `LocalAtlas.tsx` preserva a região offline e compensa o zoom na largura da linha SVG.
+- `Reactions.tsx` reutiliza o vidro, LoggedPressable e a ação de envio do chat. A resposta háptica respeita a configuração do círculo. O painel usa Gesture Handler e Reanimated. Os efeitos respeitam Reduzir Movimento.

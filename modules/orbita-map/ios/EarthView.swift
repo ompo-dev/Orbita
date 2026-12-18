@@ -7,8 +7,8 @@ import SceneKit
 private enum EarthMesh {
   static func make(_ cells: [UInt8]) -> SCNGeometry {
     let palette: [[Float]] = [
-      [0.061,0.31,0.62], [0.13,0.66,0.79], [0.91,0.77,0.43],
-      [0.31,0.67,0.32], [0.95,0.72,0.37], [0.91,0.97,1.0]
+      [0.025,0.155,0.43], [0.065,0.48,0.68], [0.91,0.77,0.43],
+      [0.245,0.53,0.17], [0.95,0.62,0.22], [0.91,0.97,1.0]
     ]
     var vertices = [SCNVector3]()
     var colors = [Float]()
@@ -38,6 +38,50 @@ private enum EarthMesh {
         let a=point(x,y), b=point(x+1,y), c=point(x,y+1), d=point(x+1,y+1)
         face(a,c,b,color,light)
         face(b,c,d,color,light+0.07)
+      }
+    }
+    // Small relief features share the main geometry and draw call. Orient each
+    // ring in the local tangent plane, so the silhouettes follow the horizon.
+    func feature(_ latitude:Float, _ longitude:Float, _ height:Float, _ size:Float, _ mountain:Bool) {
+      let phi = latitude*Float.pi/180
+      let lam = longitude*Float.pi/180
+      let n = SCNVector3(cos(phi)*sin(lam),sin(phi),cos(phi)*cos(lam))
+      let east = SCNVector3(cos(lam),0,-sin(lam))
+      let north = SCNVector3(-sin(phi)*sin(lam),cos(phi),-sin(phi)*cos(lam))
+      func vertex(_ angle:Float, _ r:Float, _ z:Float) -> SCNVector3 {
+        let u = r*cos(angle), v = r*sin(angle), a = 1+z
+        return SCNVector3(a*n.x+u*east.x+v*north.x,
+                          a*n.y+u*east.y+v*north.y,
+                          a*n.z+u*east.z+v*north.z)
+      }
+      let base:[Float] = mountain ? [0.38,0.36,0.48] : [0.026,0.21,0.09]
+      let cap:[Float] = mountain ? [0.97,0.98,1] : [0.06,0.41,0.13]
+      let tip = vertex(0,0,height)
+      for i in 0..<6 {
+        let a = Float(i)*Float.pi/3, b = Float(i+1)*Float.pi/3
+        let l = vertex(a,size,-0.002), r = vertex(b,size,-0.002)
+        let m = vertex(a,size*0.56,height*0.56), p = vertex(b,size*0.56,height*0.56)
+        let shade = 0.70 + Float((i*3)%7)*0.055
+        face(l,r,m,base,shade)
+        face(m,r,p,base,shade+0.08)
+        face(m,p,tip,cap,shade+0.15)
+      }
+    }
+    let ranges:[(Float,Float)] = [(55,-126),(49,-119),(41,-110),(37,-106),(26,-105),
+      (17,-96),(7,-74),(1,-78),(-5,-78),(-11,-75),(-15,-71),(-18,-67),(-22,-68),
+      (-26,-69),(-31,-70),(-36,-71),(-42,-72),(-47,-72),(32,-5),(4,37),(44,7),
+      (46,11),(34,73),(31,80),(29,85),(28,91),(30,96),(48,88),(-44,170)]
+    for (i, ll) in ranges.enumerated() {
+      feature(ll.0,ll.1,0.044+Float(i%3)*0.009,0.036+Float(i%2)*0.007,true)
+    }
+    if cells.count == 16200 {
+      for y in stride(from:12,to:66,by:4) {
+        for x in stride(from:(y%3)+2,to:177,by:5) {
+          let i = y*180+x
+          guard cells[i]==51 && cells[i-1]==51 && cells[i+1]==51 else { continue }
+          feature(89-Float(y*2),Float(x*2)-179,0.03+Float(i%4)*0.006,0.021,false)
+          if i%3==0 { feature(87-Float(y*2),Float(x*2)-177,0.029,0.016,false) }
+        }
       }
     }
     let pos = SCNGeometrySource(vertices: vertices)
