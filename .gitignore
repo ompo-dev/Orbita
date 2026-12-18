@@ -2,7 +2,7 @@ node_modules/
 .expo/
 .cache/
 .output/
-ios/
+/ios/
 dist/
 build/
 *.ipa
