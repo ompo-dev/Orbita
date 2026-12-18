@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+.cache/
+.output/
+ios/
+dist/
+build/
+*.ipa
+*.log
+.env*
+.DS_Store
+*.tsbuildinfo

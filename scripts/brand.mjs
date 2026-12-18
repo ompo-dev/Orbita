@@ -1,0 +1,45 @@
+import { createCanvas } from '@napi-rs/canvas';
+import { writeFileSync, mkdirSync } from 'node:fs';
+mkdirSync('.cache', { recursive: true });
+for (const n of [1024, 120, 180, 152, 167, 240, 360]) {
+  const c = createCanvas(n, n),
+    g = c.getContext('2d');
+  g.scale(n / 1024, n / 1024);
+  const bg = g.createLinearGradient(90, 0, 750, 1024);
+  bg.addColorStop(0, '#263e71');
+  bg.addColorStop(0.62, '#151b3c');
+  bg.addColorStop(1, '#091027');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 1024, 1024);
+  g.lineCap = 'round';
+  g.beginPath();
+  g.ellipse(512, 528, 391, 158, -0.53, 0, Math.PI * 2);
+  g.strokeStyle = '#ab99ff';
+  g.lineWidth = 42;
+  g.stroke();
+  const pink = g.createLinearGradient(320, 210, 691, 767);
+  pink.addColorStop(0, '#ffc7dd');
+  pink.addColorStop(0.38, '#ff79b2');
+  pink.addColorStop(1, '#f43082');
+  g.beginPath();
+  g.moveTo(512, 859);
+  g.bezierCurveTo(450, 810, 223, 613, 223, 427);
+  g.arc(512, 427, 289, Math.PI, Math.PI * 2);
+  g.bezierCurveTo(801, 613, 574, 810, 512, 859);
+  g.closePath();
+  g.fillStyle = pink;
+  g.fill();
+  g.beginPath();
+  g.arc(512, 427, 114, 0, Math.PI * 2);
+  g.fillStyle = '#fff5ff';
+  g.fill();
+  g.beginPath();
+  g.ellipse(512, 528, 391, 158, -0.53, 0.16, Math.PI - 0.29);
+  g.strokeStyle = '#fdfbff';
+  g.stroke();
+  g.beginPath();
+  g.arc(794, 503, 57, 0, Math.PI * 2);
+  g.fillStyle = 'white';
+  g.fill();
+  writeFileSync(n === 1024 ? 'assets/icon.png' : '.cache/icon' + n + '.png', c.toBuffer('image/png'));
+}

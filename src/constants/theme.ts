@@ -1,0 +1,38 @@
+export const Fonts = {
+  regular: 'Poppins_400Regular',
+  semibold: 'Poppins_600SemiBold',
+  bold: 'Poppins_700Bold',
+  extraBold: 'Poppins_800ExtraBold',
+};
+export const light = {
+  dark: false,
+  background: '#F6F6FB',
+  surface: '#ffffff',
+  soft: '#EBEBF4',
+  text: '#151424',
+  textSecondary: '#676879',
+  border: '#dedee9',
+  accent: '#6B3DE8',
+  tint: '#EEE8FF',
+  danger: '#C52E58',
+  pink: '#DA216C',
+  good: '#08765B',
+  glass: 'rgba(255,255,255,.77)',
+  sheet: 'rgba(249,249,253,.965)',
+};
+export const dark = {
+  dark: true,
+  background: '#111421',
+  surface: '#1E2334',
+  soft: '#2F354B',
+  text: '#FAFBFF',
+  textSecondary: '#B1B8CA',
+  border: '#353A50',
+  accent: '#B8A2FF',
+  tint: '#382E56',
+  danger: '#ff8498',
+  pink: '#FF80AF',
+  good: '#67E7B8',
+  glass: 'rgba(23,28,47,.75)',
+  sheet: 'rgba(17,20,33,.97)',
+};
