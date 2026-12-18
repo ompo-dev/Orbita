@@ -63,6 +63,10 @@ python -B tests/verify_simulator.py
 
 A verificação compara os arquivos de mídia e o código Hermes, valida os caminhos dos frameworks e confere o recibo do IPA. A comparação do formato Hermes 98 desconsidera apenas o caminho do arquivo de depuração específico de cada máquina, os tamanhos correspondentes e a soma de verificação que é recalculada para cada arquivo. Se mudar o formato, o teste falha. A assinatura e a abertura em iPhone físico exigem um teste separado.
 
+Na versão 1.0.1 (2), o [teste do pacote do Windows](https://github.com/ompo-dev/Orbita/actions/runs/50283118784) usou o simulador de iPhone 17 Pro da [compilação nativa](https://github.com/ompo-dev/Orbita/actions/runs/50218518653). O teste instalou uma cópia do app do simulador com o bytecode Hermes e o manifesto extraídos do IPA, conferiu os 55 recursos por SHA-256 e verificou a presença de `orbita.v1` após cada execução.
+
+O workflow manual `iOS replay` recebe o ID da execução nativa e o SHA-256 do bytecode. Ele precisa do artefato `simulator-runtime` e de uma referência temporária `verify/hermes-<sha256>` com três arquivos em `.verify/`. Os arquivos são `main.jsbundle`, `app.manifest` e `assets.sha256` (formato shasum com caminhos relativos à raiz do app). Essa referência é pública durante o teste. Use somente conteúdo de demonstração revisado para publicação. A referência do teste acima foi removida após a validação. A comparação local em Python dispensa essa publicação.
+
 ## Estrutura
 
 | Pasta | Responsabilidade |
