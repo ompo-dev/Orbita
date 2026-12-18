@@ -1,6 +1,6 @@
 # Órbita
 
-Demonstração para iPhone com círculos, lugares, missões e trajetos na região de Porto Alegre. A versão 1.1.0 (3) abre em Família. O mapa de ruas e as imagens de satélite vêm do Apple Maps. As pessoas, atividades e mensagens são fictícias e ficam no aparelho.
+Demonstração para iPhone com círculos, lugares, missões e trajetos na região de Porto Alegre. A versão 1.1.1 (4) abre em Família. O mapa de ruas e as imagens de satélite vêm do Apple Maps. As pessoas, atividades e mensagens são fictícias e ficam no aparelho.
 
 ## Experimentar no iPhone
 
@@ -46,7 +46,7 @@ Use o GitHub CLI, Python 3.11 ou posterior e as dependências do projeto. Escolh
 
 ```powershell
 $run = gh run list -w ios-native.yml -s success -L 1 --json databaseId,headSha | ConvertFrom-Json
-gh run download $run.databaseId -n apple-native -D .cache/apple-110
+gh run download $run.databaseId -n apple-native -D .cache/apple-111
 python -B scripts/build-local.py --check-base --revision $run.headSha
 python -B scripts/build-local.py --revision $run.headSha
 ```
@@ -55,15 +55,15 @@ Para repetir o build com o mesmo arquivo nativo, use `npm run ipa:local`. Para c
 
 O empacotador verifica os fontes Swift e o módulo OrbitaMap no binário. Confere a identidade, a plataforma do executável arm64, o ícone, o catálogo, a tela de abertura e os hashes de entrada. Executa o TypeScript, os testes, o Metro e o Hermes locais. Verifica o manifesto, as permissões de execução e o conteúdo de cada arquivo após fechar o ZIP.
 
-A saída fica em `.output/Orbita-1.1.0-mock-unsigned.ipa`. O JSON ao lado contém a versão nativa, o hash do IPA e o hash de `main.jsbundle`. O mock é local e as atualizações remotas ficam desligadas. O IPA é entregue sem assinatura para instalar via Sideloadly.
+A saída fica em `.output/Orbita-1.1.1-mock-unsigned.ipa`. O JSON ao lado contém a versão nativa, o hash do IPA e o hash de `main.jsbundle`. O mock é local e as atualizações remotas ficam desligadas. O IPA é entregue sem assinatura para instalar via Sideloadly.
 
 ## Verificação da abertura
 
 O workflow de iOS salva a primeira abertura e a reabertura com a aparência escura. Verifica que o processo continua aberto e que o mapa e o painel têm conteúdo. Confira também o perfil, a viagem e o globo no artefato `simulator`. Para comparar o IPA com o app que produziu essas imagens, baixe o runtime da mesma execução.
 
 ```powershell
-gh run download $run.databaseId -n simulator-runtime -D .cache/sim-build-110
-gh run download $run.databaseId -n simulator -D .cache/sim-110
+gh run download $run.databaseId -n simulator-runtime -D .cache/sim-build-111
+gh run download $run.databaseId -n simulator -D .cache/sim-111
 python -B tests/verify_simulator.py
 ```
 

@@ -12,7 +12,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / 'app.json').read_bytes())['expo']
 IPA = ROOT / '.output' / f"Orbita-{CONFIG['version']}-mock-unsigned.ipa"
-SIM = ROOT / '.cache/sim-build-110/ios-simulator.tgz'
+SIM = ROOT / '.cache/sim-build-111/ios-simulator.tgz'
 PREFIX = 'Payload/Orbita.app/'
 
 

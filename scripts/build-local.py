@@ -218,7 +218,7 @@ def pack(base, native, revision, info, resources, stamp):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--base', type=Path, default=ROOT / '.cache/apple-110/orbita-native.tgz')
+    parser.add_argument('--base', type=Path, default=ROOT / '.cache/apple-111/orbita-native.tgz')
     parser.add_argument('--revision', help='Expected full commit of the native artifact')
     parser.add_argument('--check-base', action='store_true')
     args = parser.parse_args()

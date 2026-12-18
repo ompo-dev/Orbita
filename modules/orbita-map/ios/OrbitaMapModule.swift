@@ -41,8 +41,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
   // so both dash spacing and thickness stay constant across the whole gesture.
   private let ink = CAShapeLayer()
   private let roadView = UIView()
-  private var renderedRect: MKMapRect?
-  private var renderedSize = CGSize.zero
+  private var lastProjection: [CGPoint] = []
   private var path = [CLLocationCoordinate2D]()
   private var lengths = [Double]()
   private var progress = 0.0
@@ -179,7 +178,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     map.removeOverlays(map.overlays)
     road = nil
     ink.path = nil
-    renderedRect = nil
+    lastProjection.removeAll()
     path = next.path.compactMap { point -> CLLocationCoordinate2D? in
       guard point.count == 2 else { return nil }
       let coord = CLLocationCoordinate2D(latitude:point[1],longitude:point[0])
@@ -215,35 +214,41 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
   }
 
   private func redrawRoad() {
-    guard let road, world == nil else { return }
-    let rect = map.visibleMapRect
-    guard rect.size.width > 0,rect.size.height > 0,!rect.isNull else { return }
-    if let previous = renderedRect, previous.origin.x == rect.origin.x && previous.origin.y == rect.origin.y &&
-      previous.size.width == rect.size.width && previous.size.height == rect.size.height && renderedSize == bounds.size { return }
-    renderedRect = rect
-    renderedSize = bounds.size
-    // Orientation and pitch are fixed. A Mercator-to-screen transform is affine,
-    // so the route only needs two scale calculations even with hundreds of points.
-    let sx = Double(bounds.width)/rect.size.width
-    let sy = Double(bounds.height)/rect.size.height
-    let wrap = MKMapRect.world.size.width
-    let offset = ((rect.midX-road.boundingMapRect.midX)/wrap).rounded()*wrap
-    let points = road.points()
+    guard world == nil, let road, path.count > 1 else { return }
+    // The map's edge padding changes the viewport. Use the same conversion as
+    // the pins and playback cursor, never the nominal visibleMapRect origin.
+    let first = map.convert(path[0],toPointTo:roadView)
+    let final = map.convert(path[path.count-1],toPointTo:roadView)
+    guard first.x.isFinite && first.y.isFinite && final.x.isFinite && final.y.isFinite else {
+      ink.path = nil
+      lastProjection.removeAll()
+      return
+    }
+    let signature = [first,final,CGPoint(x:bounds.width,y:bounds.height)]
+    guard signature != lastProjection else { return }
+    lastProjection = signature
     let line = CGMutablePath()
+    let frame = roadView.bounds.insetBy(dx:-8,dy:-8)
     var connects = false
-    var last = CGPoint.zero
-    let frame = bounds.insetBy(dx:-8,dy:-8)
-    for i in 0..<road.pointCount {
-      let pt = CGPoint(x:(points[i].x+offset-rect.minX)*sx, y:(points[i].y-rect.minY)*sy)
-      if i > 0 {
-        if max(last.x,pt.x) < frame.minX || min(last.x,pt.x) > frame.maxX ||
-            max(last.y,pt.y) < frame.minY || min(last.y,pt.y) > frame.maxY {
-          connects = false
-        } else {
-          if !connects { line.move(to:last) }
-          line.addLine(to:pt)
-          connects = true
-        }
+    var last = first
+    // At far zoom, skip subpixel detail before asking MapKit to project it.
+    // Endpoints, intersections with the screen and turns retain their geometry.
+    let points = road.points()
+    let tolerance = 0.30 * map.visibleMapRect.size.width / max(1,Double(map.bounds.width))
+    var previous = 0
+    for i in 1..<path.count {
+      if i < path.count-1 && abs(points[i].x-points[previous].x) < tolerance &&
+                              abs(points[i].y-points[previous].y) < tolerance { continue }
+      previous = i
+      let pt = i == path.count-1 ? final : map.convert(path[i],toPointTo:roadView)
+      guard pt.x.isFinite && pt.y.isFinite else { connects = false; continue }
+      if max(last.x,pt.x) < frame.minX || min(last.x,pt.x) > frame.maxX ||
+          max(last.y,pt.y) < frame.minY || min(last.y,pt.y) > frame.maxY {
+        connects = false
+      } else {
+        if !connects { line.move(to:last) }
+        line.addLine(to:pt)
+        connects = true
       }
       last = pt
     }
@@ -309,11 +314,12 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
       tracker.isHidden = true
       return
     }
+    redrawRoad()
     let target = distance*progress
     let i = max(1,lengths.firstIndex(where:{ $0 >= target }) ?? (lengths.count-1))
     let part = (target-lengths[i-1])/max(0.001,lengths[i]-lengths[i-1])
-    let a = map.convert(path[i-1],toPointTo:self)
-    let b = map.convert(path[i],toPointTo:self)
+    let a = roadView.convert(map.convert(path[i-1],toPointTo:roadView),to:self)
+    let b = roadView.convert(map.convert(path[i],toPointTo:roadView),to:self)
     let point = CGPoint(x:a.x+(b.x-a.x)*CGFloat(part),y:a.y+(b.y-a.y)*CGFloat(part))
     guard point.x.isFinite && point.y.isFinite else { return }
     tracker.isHidden = false
@@ -399,6 +405,7 @@ final class OrbitaMapView: ExpoView, MKMapViewDelegate {
     positionPins()
   }
   func mapViewDidFinishRenderingMap(_ mapView:MKMapView,fullyRendered:Bool) {
+    if fullyRendered && !moving && world == nil { positionPins() }
     if fullyRendered && fallbackNotice { fallbackNotice = false; emit("loaded") }
   }
   func mapViewDidFailLoadingMap(_ mapView:MKMapView,withError error:Error) {
