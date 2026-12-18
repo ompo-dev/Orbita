@@ -2,23 +2,24 @@
   "expo": {
     "name": "Orbita",
     "slug": "orbita",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "scheme": "orbita",
     "orientation": "portrait",
     "platforms": [
       "ios",
       "web"
     ],
-    "icon": "./assets/icon.png",
+    "icon": "./assets/images/orbita/light-icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "app.ompodev.orbita",
       "supportsTablet": false,
-      "buildNumber": "1",
+      "buildNumber": "2",
       "infoPlist": {
         "CFBundleDisplayName": "Órbita",
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "icon": "./assets/orbita.icon"
     },
     "plugins": [
       "expo-router",
@@ -27,9 +28,14 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#10172b",
-          "image": "./assets/icon.png",
-          "imageWidth": 108
+          "backgroundColor": "#F7F6F8",
+          "image": "./assets/images/orbita/splash-icon.png",
+          "imageWidth": 120,
+          "dark": {
+            "backgroundColor": "#242424",
+            "image": "./assets/images/orbita/splash-icon.png",
+            "imageWidth": 120
+          }
         }
       ]
     ],
@@ -41,7 +47,7 @@
     },
     "web": {
       "bundler": "metro",
-      "favicon": "./assets/icon.png"
+      "favicon": "./assets/images/orbita/favicon.png"
     }
   }
 }
