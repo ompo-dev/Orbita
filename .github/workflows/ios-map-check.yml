@@ -1,0 +1,35 @@
+name: MapKit Swift checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'modules/orbita-map/**'
+      - '.github/workflows/ios-map-check.yml'
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check iOS 16.4 API usage before the Expo build
+        run: |
+          set -eu
+          xcodebuild -version
+          cd modules/orbita-map/ios
+          # Check UIKit, MapKit and SceneKit against a real Apple SDK. The full
+          # build separately compiles the Expo view registration and bridge.
+          cat > "$RUNNER_TEMP/Atlas.swift" <<'SWIFT'
+          import MapKit
+          import UIKit
+          typealias AppContext = NSObject
+          class ExpoView: UIView {
+            required init(appContext: AppContext?) { super.init(frame:.zero) }
+            @available(*,unavailable) required init?(coder:NSCoder) { fatalError() }
+          }
+          struct EventDispatcher { func callAsFunction(_ value:[String:String]) {} }
+          SWIFT
+          sed -n '/^private struct AtlasScene/,$p' OrbitaMapModule.swift >> "$RUNNER_TEMP/Atlas.swift"
+          xcrun swiftc -typecheck -swift-version 5 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -target arm64-apple-ios16.4 "$RUNNER_TEMP/Atlas.swift" EarthView.swift MemberPin.swift
