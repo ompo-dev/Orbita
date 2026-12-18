@@ -64,14 +64,12 @@ for (const [from, to] of [
   if (!existsSync(dest)) await new Promise((resolve) => setTimeout(resolve, 1200));
   const result = JSON.parse(
     fetchOnce(
-      'https://router.project-osrm.org/route/v1/driving/' +
-        points +
-        '?geometries=geojson&overview=full',
+      'https://router.project-osrm.org/route/v1/driving/' + points + '?geometries=geojson&overview=full',
       dest,
     ),
   );
   const r = result.routes[0];
-  if(r.geometry.coordinates.length<50) throw new Error('Rota incompleta '+key);
+  if (r.geometry.coordinates.length < 50) throw new Error('Rota incompleta ' + key);
   routes[key] = {
     km: Math.round(r.distance / 100) / 10,
     minutes: Math.round(r.duration / 60),

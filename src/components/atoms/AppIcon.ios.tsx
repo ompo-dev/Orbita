@@ -10,6 +10,7 @@ import type { AppIconName } from './AppIcon';
 // `Record`, so adding a lucide icon without an SF equivalent fails the build.
 const SF: Record<AppIconName, SFSymbol> = {
   refresh: 'arrow.clockwise',
+  globe: 'globe.americas.fill',
   gear: 'gearshape',
   inbox: 'envelope',
   chat: 'bubble.left',

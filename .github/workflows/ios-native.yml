@@ -1,8 +1,20 @@
 name: Orbita iOS native
 on:
   workflow_dispatch:
+    inputs:
+      host:
+        description: Mac host
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-26]
+      destination:
+        description: Native destinations
+        type: choice
+        default: both
+        options: [both, iphoneos, iphonesimulator]
   push:
     paths:
+      - 'modules/orbita-map/**'
       - 'assets/orbita.icon/**'
       - 'assets/images/orbita/**'
       - 'app.json'
@@ -15,9 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [iphoneos, iphonesimulator]
-    runs-on: macos-26
-    timeout-minutes: 45
+        sdk: ${{ fromJSON(inputs.destination == 'iphoneos' && '["iphoneos"]' || inputs.destination == 'iphonesimulator' && '["iphonesimulator"]' || '["iphoneos","iphonesimulator"]') }}
+    runs-on: ${{ inputs.host == 'macos-26' && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 65
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -32,13 +44,15 @@ jobs:
           cache: npm
       - name: Apple tools
         run: |
-          if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer; fi
+          XCODE="$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_26*.app"), key=lambda p: list(map(int, re.findall("[0-9]+",p))),default=""))')"
+          if [ -n "$XCODE" ]; then sudo xcode-select --switch "$XCODE/Contents/Developer"; fi
           xcodebuild -version
           xcrun --sdk "$SDK" --show-sdk-version
           mkdir -p checks
       - run: npm ci --legacy-peer-deps --prefer-offline --no-audit --no-fund
       - run: npx expo prebuild --platform ios --clean --no-install
       - run: cd ios && (pod install || pod install --repo-update)
+      - run: grep -i OrbitaMap ios/Podfile.lock
       - name: Compile native target
         shell: bash
         run: |
@@ -73,7 +87,7 @@ jobs:
           rm -rf native/Orbita.app/assets
           rm -f native/Orbita.app/main.jsbundle native/Orbita.app/EXUpdates.bundle/app.manifest
           git rev-parse HEAD > native/commit.txt
-          shasum -a 256 package-lock.json app.json assets/orbita.icon/icon.json assets/orbita.icon/Assets/symbol.svg assets/images/orbita/splash-icon.png > native/inputs.sha256
+          shasum -a 256 package-lock.json app.json assets/orbita.icon/icon.json assets/orbita.icon/Assets/symbol.svg assets/images/orbita/splash-icon.png modules/orbita-map/expo-module.config.json modules/orbita-map/ios/*.swift modules/orbita-map/ios/*.podspec > native/inputs.sha256
           tar -C native -czf orbita-native.tgz .
       - uses: actions/upload-artifact@v4
         if: matrix.sdk == 'iphoneos'
@@ -110,6 +124,13 @@ jobs:
             xcrun simctl io "$DEVICE" screenshot "checks/$pass.png"
             node scripts/check-screen.mjs "checks/$pass.png"
             xcrun simctl spawn "$DEVICE" launchctl list | grep -i orbita || true
+            if [ "$pass" = first ]; then
+              for path in 'perfil=lia' 'viagem=lia' 'mapa=globo'; do
+                xcrun simctl openurl "$DEVICE" "orbita:///?$path"
+                sleep 5
+                xcrun simctl io "$DEVICE" screenshot "checks/${path%=*}.png"
+              done
+            fi
             if ! xcrun simctl terminate "$DEVICE" "$ID"; then exit 1; fi
           done
       - name: Collect startup evidence

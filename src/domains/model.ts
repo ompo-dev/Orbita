@@ -57,6 +57,7 @@ export type Data = {
   circles: Record<string, CircleData>;
   inbox: Note[];
   style: 'auto' | 'day' | 'night';
+  mapLayer?: 'standard' | 'satellite' | 'local';
   plan: 'Grátis' | 'Silver' | 'Gold';
   checkedAt: number;
   name: string;

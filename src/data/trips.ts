@@ -1,12 +1,12 @@
-import routes from './routes.json';
+import routes from './routes.json' with { type: 'json' };
 import { project, type PlaceKey } from '../domains/geo.ts';
-import { Person, tripFor } from '../domains/model.ts';
+import { type Person, tripFor } from '../domains/model.ts';
 export function route(from: PlaceKey, to: PlaceKey) {
   const direct = routes[(from + '-' + to) as keyof typeof routes];
   const data = direct ?? routes[(to + '-' + from) as keyof typeof routes];
   if (!data) return null;
-  const points = data.points.map(([lon, lat]) => project(lon, lat));
-  return { ...data, points: direct ? points : points.reverse() };
+  const coordinates = direct ? data.points : [...data.points].reverse();
+  return { ...data, coordinates, points: coordinates.map(([lon, lat]) => project(lon, lat)) };
 }
 export function trip(p: Person, day = 0) {
   const r = tripFor(p, day);

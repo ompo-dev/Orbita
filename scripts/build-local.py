@@ -21,7 +21,9 @@ OUT = ROOT / '.output'
 OUT.mkdir(exist_ok=True)
 os.environ.update(CI='1', EXPO_NO_TELEMETRY='1', NODE_ENV='production', CONFIGURATION='Release')
 INPUTS = {'package-lock.json', 'app.json', 'assets/orbita.icon/icon.json',
-          'assets/orbita.icon/Assets/symbol.svg', 'assets/images/orbita/splash-icon.png'}
+          'assets/orbita.icon/Assets/symbol.svg', 'assets/images/orbita/splash-icon.png',
+          'modules/orbita-map/expo-module.config.json', 'modules/orbita-map/ios/OrbitaMap.podspec'}
+INPUTS.update(p.as_posix() for p in Path('modules/orbita-map/ios').glob('*.swift'))
 
 
 def require(condition, message):
@@ -33,7 +35,7 @@ def sha(data):
 
 def snapshot():
     files = [Path(n) for n in ('app.json','package.json','package-lock.json','metro.config.js','tsconfig.json')]
-    for folder in ('src','assets','scripts'):
+    for folder in ('src','assets','scripts','modules'):
         files.extend(f for f in Path(folder).rglob('*') if f.is_file() and '__pycache__' not in str(f))
     dig = hashlib.sha256()
     for f in sorted(files):
@@ -118,6 +120,7 @@ def native_files(base, expected):
     require(any(p.startswith(storyboard) and p.endswith('.nib') for p in native), 'Missing launch screen')
     require(native['Orbita'][1] & 0o111, 'Missing executable bit')
     check_macho(native['Orbita'][0])
+    require(b'OrbitaMapModule' in native['Orbita'][0], 'MapKit module missing from executable')
     require(not plistlib.loads(native['Expo.plist'][0])['EXUpdatesEnabled'], 'OTA enabled')
     config = json.loads(native['EXConstants.bundle/app.config'][0])
     require(config['extra']['mock'] and config['slug'] == 'orbita', 'Invalid embedded config')
@@ -215,7 +218,7 @@ def pack(base, native, revision, info, resources, stamp):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--base', type=Path, default=ROOT / '.cache/apple/orbita-native.tgz')
+    parser.add_argument('--base', type=Path, default=ROOT / '.cache/apple-110/orbita-native.tgz')
     parser.add_argument('--revision', help='Expected full commit of the native artifact')
     parser.add_argument('--check-base', action='store_true')
     args = parser.parse_args()

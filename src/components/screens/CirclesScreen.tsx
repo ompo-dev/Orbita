@@ -1,12 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, View, ScrollView, useWindowDimensions, Platform } from 'react-native';
+import { View, ScrollView, useWindowDimensions, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useReducedMotion } from 'react-native-reanimated';
-import { useApp, open, notice, focus, set, showPerson, commit, showTrip } from '@/store/store';
-import { active, own, titleFor, send, people } from '@/domains/model';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  cancelAnimation,
+  FadeIn,
+  FadeOut,
+} from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useLocalSearchParams } from 'expo-router';
+import { ReactionBar, ReactionBurst, type Burst } from '../map/Reactions';
+import { useApp, open, focus, set, showPerson, showTrip, get } from '@/store/store';
+import { active, own, titleFor } from '@/domains/model';
 import { Atlas } from '@/components/map/Atlas';
 import { FamilyHeader, FamilyList, DetailHeader, DetailBody, Actions } from '@/components/map/Panel';
-import { Float, Hit, Glass, T, Icon, row, lift, middle, useColors } from '@/components/ui';
+import { Avatar, Float, Hit, Glass, T, Icon, row, lift, middle, useColors, pulse } from '@/components/ui';
 import { LinearGradient } from 'expo-linear-gradient';
 export default function CirclesScreen() {
   const data = useApp((s) => s.data),
@@ -24,9 +37,18 @@ export default function CirclesScreen() {
   const [progress, seek] = useState(0),
     [playing, play] = useState(false);
   const reduced = useReducedMotion();
-  const sheet = useRef(new Animated.Value(0)).current;
-  const start = useRef(0),
-    scroll = useRef<ScrollView>(null);
+  const [burst, fire] = useState<Burst | null>(null);
+  const [moving, setMoving] = useState(false),
+    [globe, setGlobe] = useState(false);
+  const isNative = Platform.OS === 'ios' && data.mapLayer !== 'local';
+  const scroll = useRef<ScrollView>(null);
+  const query = useLocalSearchParams<{ perfil?: string; viagem?: string; mapa?: string }>();
+  const chrome = useSharedValue(1);
+  const start = useSharedValue(0);
+  useEffect(() => {
+    chrome.value = withTiming(moving ? 0.1 : 1, { duration: reduced ? 0 : moving ? 145 : 235 });
+  }, [moving, reduced, chrome]);
+  const fade = useAnimatedStyle(() => ({ opacity: chrome.value }));
   const expanded = h - top - 57;
   const mid = Math.min(
     expanded - 30,
@@ -37,7 +59,15 @@ export default function CirclesScreen() {
         : Math.min(348, h * 0.4),
   );
   const heights = [f ? 137 : 174, mid, expanded];
-  const height = heights[snap];
+  const height = heights[snap],
+    collapsed = heights[0];
+  const sheet = useSharedValue(height);
+  const sheetStyle = useAnimatedStyle(() => ({ height: sheet.value }));
+  const atlasStyle = useAnimatedStyle(() => ({ bottom: Math.max(0, Math.min(sheet.value, mid)) }));
+  const controlStyle = useAnimatedStyle(() => ({
+    opacity: chrome.value,
+    transform: [{ translateY: height - sheet.value }],
+  }));
   const mission = g.tasks.find((t) => !t.done);
   const normal = snap !== 2,
     unread = data.inbox.filter((n) => n.group === data.current && !n.read).length;
@@ -45,27 +75,32 @@ export default function CirclesScreen() {
     setSnap(n);
     if (n < 2) scroll.current?.scrollTo({ y: 0, animated: false });
   };
-  const animate = (n: number) => {
-    Animated.spring(sheet, {
-      toValue: heights[n],
-      mass: 1,
-      stiffness: 370,
-      damping: 36,
-      useNativeDriver: false,
-      overshootClamping: true,
-    }).start();
-  };
   useEffect(() => {
-    sheet.setValue(height);
-  }, [h, w]);
+    sheet.value = reduced
+      ? height
+      : withSpring(height, { mass: 1, stiffness: 385, damping: 37, overshootClamping: true });
+  }, [height, sheet, reduced]);
   useEffect(() => {
-    if (reduced) sheet.setValue(height);
-    else animate(snap);
-  }, [height, reduced]);
+    const profile = active(get().data).members.find((p) => p === (query.perfil ?? query.viagem));
+    if (profile && !(profile === 'me' && own(get().data).pause)) {
+      if (query.viagem) showTrip(profile);
+      else showPerson(profile);
+    }
+    if (query.mapa === 'globo' || query.mapa === 'rua') {
+      if (query.mapa === 'globo') focus(null);
+      const timer = setTimeout(
+        () => setZoom({ step: query.mapa === 'globo' ? -9 : 1, tick: Date.now() }),
+        850,
+      );
+      return () => clearTimeout(timer);
+    }
+  }, [query.perfil, query.viagem, query.mapa]);
   useEffect(() => {
     seek(0);
     play(false);
     setBanner(false);
+    setMoving(false);
+    fire(null);
     change(1);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [f, data.current]);
@@ -77,27 +112,42 @@ export default function CirclesScreen() {
   useEffect(() => {
     if (progress >= 1) play(false);
   }, [progress]);
+  const arrived = (next: number) => {
+    if (next !== snap) pulse();
+    change(next);
+  };
   const pan = useMemo(
     () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, s) => Math.abs(s.dy) > 6 && Math.abs(s.dy) > Math.abs(s.dx),
-        onPanResponderGrant: () => {
-          start.current = height;
-          sheet.stopAnimation();
-        },
-        onPanResponderMove: (_, s) =>
-          sheet.setValue(Math.min(expanded, Math.max(heights[0], start.current - s.dy))),
-        onPanResponderRelease: (_, s) => {
-          const n =
-            Math.abs(s.dy) > 40 || Math.abs(s.vy) > 0.45
-              ? Math.min(2, Math.max(0, snap + (s.dy < 0 ? 1 : -1)))
-              : snap;
-          if (n === snap) animate(n);
-          else change(n);
-        },
-        onPanResponderTerminate: () => animate(snap),
-      }),
-    [height, snap, expanded, mid],
+      Gesture.Pan()
+        .activeOffsetY([-6, 6])
+        .failOffsetX([-25, 25])
+        .onStart(() => {
+          cancelAnimation(sheet);
+          start.value = sheet.value;
+        })
+        .onUpdate((e) => {
+          sheet.value = Math.min(expanded, Math.max(collapsed, start.value - e.translationY));
+        })
+        .onEnd((e) => {
+          const predicted = sheet.value - e.velocityY * 0.135;
+          const next =
+            Math.abs(e.velocityY) > 630
+              ? Math.min(2, Math.max(0, snap + (e.velocityY < 0 ? 1 : -1)))
+              : predicted < (collapsed + mid) / 2
+                ? 0
+                : predicted > (mid + expanded) / 2
+                  ? 2
+                  : 1;
+          const to = next === 2 ? expanded : next === 1 ? mid : collapsed;
+          sheet.value = reduced
+            ? to
+            : withSpring(to, { mass: 1, stiffness: 385, damping: 37, overshootClamping: true });
+          scheduleOnRN(arrived, next);
+        })
+        .onFinalize((_, ok) => {
+          if (!ok) sheet.value = reduced ? height : withTiming(height);
+        }),
+    [snap, height, expanded, mid, collapsed, reduced],
   );
   const home = () => {
     focus(null);
@@ -111,20 +161,33 @@ export default function CirclesScreen() {
   };
   const route = f?.kind === 'route';
   const quick = f?.kind === 'profile' && f.p !== 'me' && f.p;
-  const controlsBottom = height + 28;
+  const controlsBottom = height + (isNative ? 35 : 28);
   const room = h - controlsBottom - top - 60;
   const addZoom = (delta: number) => setZoom({ step: delta, tick: Date.now() });
   return (
     <View style={{ flex: 1, overflow: 'hidden' }}>
-      <Atlas top={top + 62} bottom={Math.min(height, mid)} zoom={zoom} progress={progress} />
+      <Animated.View
+        style={[{ position: 'absolute', left: 0, right: 0, top: 0 }, isNative ? atlasStyle : { bottom: 0 }]}
+      >
+        <Atlas
+          top={top + 59}
+          bottom={isNative ? 0 : Math.min(height, mid)}
+          footer={quick ? 88 : f ? 28 : 74}
+          zoom={zoom}
+          progress={progress}
+          onMotion={setMoving}
+          onGlobe={setGlobe}
+        />
+      </Animated.View>
       <LinearGradient
         pointerEvents="none"
         colors={c.dark ? ['#05091ca0', '#05091c00'] : ['#f7f8ff99', '#ffffff00']}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, height: top + 80 }}
       />
-      <View
-        pointerEvents="box-none"
+      <Animated.View
+        pointerEvents={moving ? 'none' : 'box-none'}
         style={[
+          fade,
           row,
           { position: 'absolute', top, left: 14, right: 14, gap: 10, justifyContent: 'space-between' },
         ]}
@@ -170,11 +233,17 @@ export default function CirclesScreen() {
             <Float name="inbox" label="Mensagens" badge={unread} onPress={() => open('messages')} />
           </>
         )}
-      </View>
+      </Animated.View>
       {normal && (
         <>
           {!f && (
-            <View style={{ position: 'absolute', top: top + 61, left: 15 }}>
+            <Animated.View
+              pointerEvents={moving ? 'none' : 'box-none'}
+              style={[
+                fade,
+                { position: 'absolute', top: top + 61, left: 15, gap: 10, alignItems: 'flex-start' },
+              ]}
+            >
               <Hit
                 onPress={() => open('demo')}
                 style={[
@@ -193,7 +262,15 @@ export default function CirclesScreen() {
                   DEMO
                 </T>
               </Hit>
-            </View>
+              {isNative && h >= 670 && (
+                <Float
+                  size={40}
+                  name={globe ? 'map' : 'globe'}
+                  label={globe ? 'Voltar à região' : 'Abrir globo'}
+                  onPress={() => addZoom(-9)}
+                />
+              )}
+            </Animated.View>
           )}
           {banner && mission && !f && (
             <Hit
@@ -231,23 +308,31 @@ export default function CirclesScreen() {
               </T>
             </Hit>
           )}
-          <View
-            style={{ position: 'absolute', right: 14, bottom: controlsBottom + (quick ? 54 : 0), gap: 9 }}
+          <Animated.View
+            pointerEvents={moving ? 'none' : 'box-none'}
+            style={[
+              controlStyle,
+              { position: 'absolute', right: 14, bottom: controlsBottom + (quick ? 61 : 0), gap: 9 },
+            ]}
           >
-            {!f && h >= 720 && room > 230 && g.prefs.missions && mission && (
+            {!globe && !f && h >= 720 && room > 230 && g.prefs.missions && mission && (
               <Float name="flag" label="Ver missão" color={c.pink} onPress={() => setBanner((v) => !v)} />
             )}
-            {f?.kind === 'profile' && room > 215 && (
+            {!globe && f?.kind === 'profile' && room > 215 && (
               <Float name="route" label="Último percurso" onPress={() => showTrip(f.p)} />
             )}
             {room > 203 && h >= 720 && (
               <Float name="target" label="Centralizar" onPress={() => set({ resetCamera: Date.now() })} />
             )}
+            {globe && <Float name="plus" label="Aproximar continente" onPress={() => addZoom(1)} />}
             <Float name="layers" label="Camadas" onPress={() => open('layers')} />
-            {!f && <Float name="plus" label="Adicionar" onPress={() => open('add')} />}
-          </View>
+            {!f && !globe && <Float name="plus" label="Adicionar" onPress={() => open('add')} />}
+          </Animated.View>
           {!f && (
-            <View style={{ position: 'absolute', bottom: controlsBottom, left: 14 }}>
+            <Animated.View
+              pointerEvents={moving ? 'none' : 'box-none'}
+              style={[controlStyle, { position: 'absolute', bottom: controlsBottom, left: 14 }]}
+            >
               <Float
                 name="sos"
                 label="Configurar SOS"
@@ -255,9 +340,9 @@ export default function CirclesScreen() {
                 color={c.text}
                 onPress={() => open(g.contact ? 'countdown' : 'sos')}
               />
-            </View>
+            </Animated.View>
           )}
-          {room > 245 && snap === 0 && (
+          {!globe && room > 245 && snap === 0 && (
             <View
               style={{
                 position: 'absolute',
@@ -270,43 +355,26 @@ export default function CirclesScreen() {
               <Float size={39} name="minus" label="Reduzir mapa" onPress={() => addZoom(-1)} />
             </View>
           )}
-          {quick && (
-            <View style={{ position: 'absolute', bottom: controlsBottom, left: 0, right: 0 }}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ paddingHorizontal: 14, gap: 9 }}
-              >
-                {[
-                  ['power', 'Carregue o celular'],
-                  ['heart', 'Estou bem'],
-                  ['chat', 'Te espero aqui'],
-                ].map(([name, msg]) => (
-                  <Float
-                    key={msg}
-                    name={name as 'power' | 'heart' | 'chat'}
-                    caption={msg}
-                    label={msg}
-                    onPress={() => {
-                      if (commit((s) => send(s, quick, msg)))
-                        notice('Mensagem simulada para ' + titleFor(quick, data));
-                    }}
-                  />
-                ))}
-              </ScrollView>
-            </View>
+          {quick && !globe && (
+            <Animated.View
+              pointerEvents={moving ? 'none' : 'box-none'}
+              style={[controlStyle, { position: 'absolute', bottom: controlsBottom, left: 0, right: 0 }]}
+            >
+              <ReactionBar person={quick} fire={fire} />
+            </Animated.View>
           )}
         </>
       )}
       <Animated.View
         style={[
           lift,
+          sheetStyle,
           {
             position: 'absolute',
             bottom: 0,
             left: 0,
             right: 0,
-            height: sheet,
+
             backgroundColor: c.sheet,
             borderTopLeftRadius: 34,
             borderTopRightRadius: 34,
@@ -318,34 +386,36 @@ export default function CirclesScreen() {
           },
         ]}
       >
-        <View
-          style={{
-            paddingHorizontal: 19,
-            paddingTop: 3,
-            ...(Platform.OS === 'web' ? { touchAction: 'none' as const } : {}),
-          }}
-          {...pan.panHandlers}
-        >
-          <Hit
-            accessibilityLabel={snap === 2 ? 'Recolher painel' : 'Expandir painel'}
-            hitSlop={5}
-            onPress={() => change(snap === 2 ? 1 : 2)}
-            style={[middle, { height: 22 }]}
+        <GestureDetector gesture={pan}>
+          <View
+            collapsable={false}
+            style={{
+              paddingHorizontal: 19,
+              paddingTop: f?.kind === 'profile' && snap === 2 ? 12 : 3,
+              ...(Platform.OS === 'web' ? { touchAction: 'none' as const } : {}),
+            }}
           >
-            <View
-              style={{ width: 36, height: 5, borderRadius: 4, backgroundColor: c.textSecondary + '52' }}
-            />
-          </Hit>
-          {f ? (
-            <DetailHeader />
-          ) : (
-            <FamilyHeader
-              expand={() => {
-                if (snap === 0) change(1);
-              }}
-            />
-          )}
-        </View>
+            <Hit
+              accessibilityLabel={snap === 2 ? 'Recolher painel' : 'Expandir painel'}
+              hitSlop={5}
+              onPress={() => change(snap === 2 ? 1 : 2)}
+              style={[middle, { height: 22 }]}
+            >
+              <View
+                style={{ width: 36, height: 5, borderRadius: 4, backgroundColor: c.textSecondary + '52' }}
+              />
+            </Hit>
+            {f ? (
+              <DetailHeader />
+            ) : (
+              <FamilyHeader
+                expand={() => {
+                  if (snap === 0) change(1);
+                }}
+              />
+            )}
+          </View>
+        </GestureDetector>
         <ScrollView
           ref={scroll}
           key={track}
@@ -387,6 +457,29 @@ export default function CirclesScreen() {
           </View>
         )}
       </Animated.View>
+      {snap === 2 && f?.kind === 'profile' && (
+        <Animated.View
+          entering={reduced ? undefined : FadeIn.duration(245)}
+          exiting={reduced ? undefined : FadeOut.duration(120)}
+          pointerEvents="none"
+          style={[
+            lift,
+            {
+              position: 'absolute',
+              top: h - expanded - 35,
+              alignSelf: 'center',
+              backgroundColor: c.surface,
+              borderRadius: 36,
+              padding: 3,
+            },
+          ]}
+        >
+          <Avatar id={f.p} size={57} />
+        </Animated.View>
+      )}
+      {burst && quick === burst.owner && (
+        <ReactionBurst key={burst.id} burst={burst} finish={() => fire(null)} />
+      )}
     </View>
   );
 }

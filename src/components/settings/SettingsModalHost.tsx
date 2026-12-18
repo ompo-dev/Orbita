@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Keyboard, Linking } from 'react-native';
+import { View, Keyboard, Linking, Platform } from 'react-native';
 import { SheetFrame } from '../native/SheetFrame';
 import { Spacing } from '@/constants/theme';
 import Constants from 'expo-constants';
@@ -304,11 +304,13 @@ function Body({ page }: { page: Page }) {
         <>
           <T variant="heading">Cartografia</T>
           <T variant="secondary">
-            OpenFreeMap · © OpenMapTiles · Dados © colaboradores do OpenStreetMap, ODbL 1.0. Trajetos de
-            demonstração calculados com OSRM. Estilos Dia e Noite do Órbita.
+            Mapas da Apple no iPhone. Globo com dados de Natural Earth. Área offline com OpenFreeMap · ©
+            OpenMapTiles · Dados © colaboradores do OpenStreetMap, ODbL 1.0. Trajetos de demonstração
+            calculados com OSRM. Estilos Dia e Noite do Órbita.
           </T>
           <Card>
             {[
+              ['Natural Earth', 'https://www.naturalearthdata.com/'],
               ['OpenStreetMap e licença', 'https://www.openstreetmap.org/copyright'],
               ['OpenFreeMap', 'https://openfreemap.org/'],
               ['OpenMapTiles', 'https://openmaptiles.org/'],
@@ -366,9 +368,50 @@ function Body({ page }: { page: Page }) {
               toggle={[s.style === 'auto', (v) => update({ style: v ? 'auto' : c.dark ? 'night' : 'day' })]}
             />
           </Card>
+          {Platform.OS === 'ios' && (
+            <>
+              <Label>Tipo de mapa</Label>
+              <Card>
+                <Row
+                  name="map"
+                  title="Ruas"
+                  sub="Mapas da Apple"
+                  selected={!s.mapLayer || s.mapLayer === 'standard'}
+                  action={() => update({ mapLayer: 'standard' })}
+                />
+                <Row
+                  name="globe"
+                  title="Satélite"
+                  sub="Imagens e ruas do Apple Maps"
+                  selected={s.mapLayer === 'satellite'}
+                  action={() => update({ mapLayer: 'satellite' })}
+                />
+                <Row
+                  name="cloud"
+                  title="Área offline"
+                  sub="Porto Alegre e região · sem internet"
+                  selected={s.mapLayer === 'local'}
+                  action={() => update({ mapLayer: 'local' })}
+                />
+              </Card>
+              <T variant="secondary">
+                Afaste dois dedos para aproximar. Junte-os para ver o globo nos mapas da Apple.
+              </T>
+            </>
+          )}
           <Label>Camadas</Label>
           <Card>
-            <Row name="pin" title="Nomes das cidades" toggle={[g.prefs.labels, (v) => pref('labels', v)]} />
+            <Row
+              name="pin"
+              title={
+                Platform.OS !== 'ios' || s.mapLayer === 'local'
+                  ? 'Nomes das cidades'
+                  : s.mapLayer === 'satellite'
+                    ? 'Nomes e ruas'
+                    : 'Pontos de interesse'
+              }
+              toggle={[g.prefs.labels, (v) => pref('labels', v)]}
+            />
             <Row name="route" title="Rota da missão" toggle={[g.prefs.roads, (v) => pref('roads', v)]} />
             <Row
               name="flag"

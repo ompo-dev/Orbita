@@ -1,7 +1,7 @@
 {
   "name": "orbita",
   "main": "expo-router/entry",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "scripts": {
     "start": "expo start",
@@ -12,7 +12,8 @@
     "atlas": "node scripts/atlas.mjs",
     "bundle:ios": "expo export --platform ios --output-dir dist/ios",
     "brand": "node scripts/generate-brand.mjs",
-    "ipa:local": "python scripts/build-local.py"
+    "ipa:local": "python scripts/build-local.py",
+    "earth": "node scripts/earth.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/poppins": "0.4.1",

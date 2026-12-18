@@ -1,6 +1,7 @@
 import {
   type LucideProps,
   RefreshCw,
+  Globe,
   Settings,
   Mail,
   MessageCircle,
@@ -65,6 +66,7 @@ import {
 import { useColors } from '@/hooks/use-colors';
 const icons = {
   refresh: RefreshCw,
+  globe: Globe,
   gear: Settings,
   inbox: Mail,
   chat: MessageCircle,
