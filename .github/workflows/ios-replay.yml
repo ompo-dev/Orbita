@@ -2,6 +2,11 @@ name: iOS replay
 on:
   workflow_dispatch:
     inputs:
+      host:
+        description: Hosted Mac for the simulation
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15]
       native_run:
         description: Run that produced the simulator runtime
         required: true
@@ -13,7 +18,7 @@ permissions:
   contents: read
 jobs:
   replay:
-    runs-on: macos-26
+    runs-on: ${{ inputs.host == 'macos-15' && 'macos-15' || 'macos-26' }}
     timeout-minutes: 12
     env:
       DIGEST: ${{ inputs.digest }}
@@ -43,6 +48,8 @@ jobs:
           set -euo pipefail
           mkdir -p checks
           if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer; fi
+          xcodebuild -version
+          xcrun simctl list runtimes
           tar xzf ios-simulator.tgz
           APP=Orbita.app
           test "$(plutil -extract CFBundleIdentifier raw "$APP/Info.plist")" = "$APP_ID"
