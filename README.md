@@ -52,6 +52,17 @@ O empacotador confere a identidade, a plataforma do executável arm64, o ícone,
 
 A saída fica em `.output/Orbita-1.0.1-mock-unsigned.ipa`. O JSON ao lado contém a versão nativa, o hash do IPA e o hash de `main.jsbundle`. O mock é local e as atualizações remotas ficam desligadas. O IPA é entregue sem assinatura para instalar via Sideloadly.
 
+## Verificação da abertura
+
+O workflow de iOS salva a primeira abertura e a reabertura com a aparência escura. Verifica que o processo continua aberto e que o mapa e o painel têm conteúdo. Confira também as imagens do artefato `simulator`. Para comparar o IPA com o app que produziu essas imagens, baixe o runtime da mesma execução.
+
+```powershell
+gh run download 50218518653 -n simulator-runtime -D .cache/sim-build
+python -B tests/verify_simulator.py
+```
+
+A verificação compara os arquivos de mídia e o código Hermes, valida os caminhos dos frameworks e confere o recibo do IPA. A comparação do formato Hermes 98 desconsidera apenas o caminho do arquivo de depuração específico de cada máquina, os tamanhos correspondentes e a soma de verificação que é recalculada para cada arquivo. Se mudar o formato, o teste falha. A assinatura e a abertura em iPhone físico exigem um teste separado.
+
 ## Estrutura
 
 | Pasta | Responsabilidade |
